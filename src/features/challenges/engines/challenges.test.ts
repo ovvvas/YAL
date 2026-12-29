@@ -1,0 +1,332 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  DeckOfPainEngine,
+  StepChallengeEngine,
+  buildDeck,
+  buildFiveHundredSteps,
+  buildHaftKhanSteps,
+  buildJuarezValleySteps,
+  buildLadderSteps,
+  buildMikeTysonSteps,
+  buildPersianPushUpSteps,
+  buildWaveAfterWaveSteps,
+  computeTenCardSplits,
+  getRepsForRank,
+  shuffleFisherYates,
+} from './index';
+import type { DeckOfPainConfig } from '../types';
+
+function createSeededRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function createManualClock(startMs = 0) {
+  let now = startMs;
+  return {
+    now: () => now,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+const BASE_DECK_CONFIG: DeckOfPainConfig = {
+  suitExercises: {
+    diamonds: 'bw-air-squat',
+    spades: 'bw-push-up',
+    hearts: 'bw-sit-up',
+    clubs: 'bw-burpee',
+  },
+  includeJokers: false,
+  jokerExerciseId: 'bw-broad-jump',
+  jokerReps: 30,
+};
+
+describe('DeckOfPainEngine', () => {
+  it('maps ranks and jokers to exact rep counts', () => {
+    assert.equal(getRepsForRank('2'), 2);
+    assert.equal(getRepsForRank('7'), 7);
+    assert.equal(getRepsForRank('10'), 10);
+    assert.equal(getRepsForRank('J'), 11);
+    assert.equal(getRepsForRank('Q'), 11);
+    assert.equal(getRepsForRank('K'), 11);
+    assert.equal(getRepsForRank('A'), 12);
+    assert.equal(getRepsForRank('JOKER', 20), 20);
+    assert.equal(getRepsForRank('JOKER', 50), 50);
+  });
+
+  it('builds 52-card and 54-card decks with zero duplicates', () => {
+    const deck52 = buildDeck(BASE_DECK_CONFIG, createSeededRng(42));
+    assert.equal(deck52.length, 52);
+    assert.equal(new Set(deck52.map((c) => c.id)).size, 52);
+
+    const deck54 = buildDeck(
+      { ...BASE_DECK_CONFIG, includeJokers: true, jokerReps: 40 },
+      createSeededRng(99)
+    );
+    assert.equal(deck54.length, 54);
+    assert.equal(new Set(deck54.map((c) => c.id)).size, 54);
+    const jokers = deck54.filter((c) => c.suit === 'joker');
+    assert.equal(jokers.length, 2);
+    assert.ok(jokers.every((j) => j.reps === 40 && j.exerciseId === 'bw-broad-jump'));
+
+    // Total reps per standard suit: (2+3+4+5+6+7+8+9+10) + 11*3 + 12 = 54 + 33 + 12 = 99
+    assert.equal(
+      deck52.reduce((sum, c) => sum + c.reps, 0),
+      99 * 4
+    );
+  });
+
+  it('shuffles deterministically with Fisher-Yates without losing elements', () => {
+    const source = Array.from({ length: 54 }, (_, i) => i);
+    const a = shuffleFisherYates(source, createSeededRng(7));
+    const b = shuffleFisherYates(source, createSeededRng(7));
+    assert.deepEqual(a, b);
+    assert.notDeepEqual(a, source);
+    assert.equal(new Set(a).size, 54);
+  });
+
+  it('tracks exact per-card timing across pause/resume and builds 10-card splits', () => {
+    const clock = createManualClock(1000);
+    const engine = new DeckOfPainEngine(BASE_DECK_CONFIG, {
+      clock: clock.now,
+      rng: createSeededRng(123),
+    });
+
+    engine.start();
+    assert.equal(engine.state, 'RUNNING');
+    assert.equal(engine.getDeck().length, 52);
+
+    // Card 0: 2500ms running + 10000ms paused + 1500ms running = 4000ms
+    clock.advance(2500);
+    engine.pause();
+    assert.equal(engine.state, 'PAUSED');
+    clock.advance(10000);
+    engine.resume();
+    assert.equal(engine.state, 'RUNNING');
+    clock.advance(1500);
+    engine.advance();
+
+    assert.equal(engine.getRecords()[0].durationMs, 4000);
+    assert.equal(engine.getCurrentIndex(), 1);
+
+    // Complete remaining 51 cards at 1000ms each
+    for (let i = 1; i < 52; i += 1) {
+      clock.advance(1000);
+      engine.advance();
+    }
+
+    assert.equal(engine.state, 'COMPLETED');
+    assert.equal(engine.getCurrentStep(), null);
+
+    const summary = engine.getSummary();
+    assert.equal(summary.completedUnits, 52);
+    assert.equal(summary.totalUnits, 52);
+    assert.equal(summary.totalReps, 396);
+    assert.equal(summary.totalElapsedMs, 55000);
+    assert.equal(summary.repsByExercise['bw-air-squat'], 99);
+    assert.equal(summary.repsByExercise['bw-push-up'], 99);
+    assert.equal(summary.repsByExercise['bw-sit-up'], 99);
+    assert.equal(summary.repsByExercise['bw-burpee'], 99);
+
+    assert.equal(summary.tenCardSplits.length, 6);
+    assert.equal(summary.tenCardSplits[0].label, '1-10');
+    assert.equal(summary.tenCardSplits[0].totalDurationMs, 13000); // 4000 + 9*1000
+    assert.equal(summary.tenCardSplits[5].label, '51-52');
+    assert.equal(summary.tenCardSplits[5].cardCount, 2);
+    assert.equal(
+      summary.tenCardSplits.reduce((s, x) => s + x.totalReps, 0),
+      summary.totalReps
+    );
+
+    const manualSplits = computeTenCardSplits(summary.records);
+    assert.deepEqual(manualSplits, summary.tenCardSplits);
+  });
+});
+
+describe('Progression Challenge Builders & StepChallengeEngine', () => {
+  it('builds Juarez Valley alternating ladders accurately', () => {
+    const p10 = buildJuarezValleySteps(10, 'bw-burpee', 'bw-high-knees');
+    assert.deepEqual(
+      p10.map((s) => s.reps),
+      [10, 1, 9, 2, 8, 3, 7, 4, 6, 5]
+    );
+    assert.equal(
+      p10.reduce((sum, s) => sum + s.reps, 0),
+      55
+    );
+    assert.ok(p10.every((s) => s.transitionText === 'bw-high-knees'));
+
+    const p15 = buildJuarezValleySteps(15, 'bw-air-squat');
+    assert.equal(p15.length, 15);
+    assert.equal(
+      p15.reduce((sum, s) => sum + s.reps, 0),
+      120
+    );
+
+    const p20 = buildJuarezValleySteps(20, 'bw-push-up');
+    assert.equal(p20.length, 20);
+    assert.equal(
+      p20.reduce((sum, s) => sum + s.reps, 0),
+      210
+    );
+  });
+
+  it('builds Ladder up, down, and pyramid without duplicating the peak', () => {
+    const up = buildLadderSteps('up', 2, 10, 2, ['bw-push-up']);
+    assert.deepEqual(
+      up.map((s) => s.reps),
+      [2, 4, 6, 8, 10]
+    );
+
+    const down = buildLadderSteps('down', 1, 7, 3, ['bw-air-squat']);
+    assert.deepEqual(
+      down.map((s) => s.reps),
+      [7, 4, 1]
+    );
+
+    const pyramid = buildLadderSteps('pyramid', 1, 5, 2, ['bw-burpee', 'bw-sit-up']);
+    assert.deepEqual(
+      pyramid.map((s) => s.reps),
+      [1, 3, 5, 3, 1]
+    );
+    assert.equal(pyramid[0].exerciseIds.length, 2);
+  });
+
+  it('builds Mike Tyson Squats tiers with rest timer on all sets except final', () => {
+    const starter = buildMikeTysonSteps('starter', 45);
+    assert.equal(starter.length, 10);
+    assert.equal(
+      starter.reduce((s, x) => s + x.reps, 0),
+      100
+    );
+    assert.equal(starter[0].secondaryTimerSec, 45);
+    assert.equal(starter[9].secondaryTimerSec, undefined);
+
+    const standard = buildMikeTysonSteps('standard', 60);
+    assert.equal(standard.length, 10);
+    assert.equal(
+      standard.reduce((s, x) => s + x.reps, 0),
+      250
+    );
+
+    const legend = buildMikeTysonSteps('legend', 90);
+    assert.equal(legend.length, 16);
+    assert.equal(
+      legend.reduce((s, x) => s + x.reps, 0),
+      400
+    );
+    assert.equal(legend[15].secondaryTimerSec, undefined);
+  });
+
+  it('builds exact Wave After Wave 12-set matrix', () => {
+    const steps = buildWaveAfterWaveSteps(['bw-push-up']);
+    assert.equal(steps.length, 12);
+    assert.deepEqual(
+      steps.map((s) => s.reps),
+      [10, 20, 30, 30, 20, 10, 10, 20, 30, 15, 10, 5]
+    );
+    assert.equal(
+      steps.reduce((s, x) => s + x.reps, 0),
+      210
+    );
+    assert.equal(new Set(steps.map((s) => s.groupIndex)).size, 4);
+  });
+
+  it('builds exact Five Hundred 5-stage 500-rep matrix', () => {
+    const steps = buildFiveHundredSteps('bw-air-squat');
+    assert.equal(steps.length, 22); // 10 + 5 + 4 + 2 + 1
+    assert.equal(
+      steps.reduce((s, x) => s + x.reps, 0),
+      500
+    );
+    for (let g = 0; g < 5; g += 1) {
+      assert.equal(
+        steps.filter((s) => s.groupIndex === g).reduce((sum, s) => sum + s.reps, 0),
+        100
+      );
+    }
+  });
+
+  it('builds exact Persian Push-up 11 paired rounds', () => {
+    const steps = buildPersianPushUpSteps();
+    assert.equal(steps.length, 11);
+    assert.equal(steps[0].reps, 11);
+    assert.equal(steps[0].secondaryTimerSec, 10);
+    assert.equal(steps[10].reps, 1);
+    assert.equal(steps[10].secondaryTimerSec, 60);
+    assert.equal(
+      steps.reduce((s, x) => s + x.reps, 0),
+      66
+    );
+    assert.equal(
+      steps.reduce((s, x) => s + (x.secondaryTimerSec ?? 0), 0),
+      385
+    );
+    assert.ok(steps.every((s) => s.secondaryLabel === 'plank'));
+  });
+
+  it('builds exact Haft Khan 7×7 pyramid totaling 1,029 reps', () => {
+    const seven = [
+      'bw-air-squat',
+      'bw-push-up',
+      'bw-sit-up',
+      'bw-reverse-lunge',
+      'bw-mountain-climber',
+      'bw-glute-bridge',
+      'bw-jumping-jack',
+    ];
+    const steps = buildHaftKhanSteps(seven);
+    assert.equal(steps.length, 49);
+    assert.equal(
+      steps.reduce((s, x) => s + x.reps, 0),
+      1029
+    );
+    for (let t = 0; t < 7; t += 1) {
+      assert.equal(
+        steps.filter((s) => s.groupIndex === t).reduce((sum, s) => sum + s.reps, 0),
+        147
+      );
+    }
+  });
+
+  it('runs StepChallengeEngine lifecycle with group splits and pause/resume', () => {
+    const clock = createManualClock(0);
+    const steps = buildWaveAfterWaveSteps(['bw-push-up', 'bw-air-squat']);
+    const engine = new StepChallengeEngine('wave-after-wave', steps, { clock: clock.now });
+
+    assert.equal(engine.state, 'IDLE');
+    engine.start();
+    assert.equal(engine.state, 'RUNNING');
+
+    // Wave 1 (3 sets): 2000ms + pause 5000ms + 3000ms + 5000ms = 10000ms
+    clock.advance(2000);
+    engine.pause();
+    clock.advance(5000);
+    engine.resume();
+    engine.advance();
+    clock.advance(3000);
+    engine.advance();
+    clock.advance(5000);
+    engine.advance();
+
+    const mid = engine.getSummary();
+    assert.equal(mid.completedUnits, 3);
+    assert.equal(mid.groupSplits.length, 1);
+    assert.equal(mid.groupSplits[0].durationMs, 10000);
+    assert.equal(mid.groupSplits[0].reps, 120); // (10+20+30) * 2 exercises
+
+    const finished = engine.finish();
+    assert.equal(engine.state, 'COMPLETED');
+    assert.equal(finished.totalReps, 120);
+
+    engine.reset();
+    assert.equal(engine.state, 'IDLE');
+    assert.equal(engine.getSummary().completedUnits, 0);
+  });
+});

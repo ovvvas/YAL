@@ -1,0 +1,299 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design Tokens — YAL Foundation (Light / Dark / AMOLED) */
+:root {
+  --bg-canvas: #F7F8FA;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #EFF1F5;
+  --bg-surface-elevated: #FFFFFF;
+  --border-subtle: #E3E7EE;
+  --border-strong: #CDD4DF;
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+
+  /* Default accent preset: Athletic Vermilion */
+  --accent: #EA580C;
+  --accent-hover: #C2410C;
+  --accent-soft: rgba(234, 88, 12, 0.10);
+  --accent-ring: rgba(234, 88, 12, 0.35);
+  --accent-foreground: #FFFFFF;
+
+  --danger: #DC2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.10);
+
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-inner: 10px;
+
+  --font-en: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-fa: "Vazirmatn", "Tahoma", system-ui, -apple-system, sans-serif;
+  --font-mono-en: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --font-scale-factor: 1;
+  --timer-scale-factor: 1;
+
+  --nav-mobile-height: 60px;
+  --header-mobile-height: 52px;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #0E1116;
+  --bg-surface: #161B22;
+  --bg-surface-muted: #1E2530;
+  --bg-surface-elevated: #1C232D;
+  --border-subtle: #262E3B;
+  --border-strong: #364152;
+
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+
+  --accent-soft: rgba(234, 88, 12, 0.18);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+  --success: #34D399;
+  --success-soft: rgba(52, 211, 153, 0.16);
+  color-scheme: dark;
+}
+
+.amoled {
+  --bg-canvas: #000000;
+  --bg-surface: #0A0D12;
+  --bg-surface-muted: #141920;
+  --bg-surface-elevated: #0F131A;
+  --border-subtle: #1F2630;
+  --border-strong: #303A49;
+
+  --text-primary: #FFFFFF;
+  --text-secondary: #E2E8F0;
+  --text-muted: #A1A1AA;
+  color-scheme: dark;
+}
+
+/* Font scale preference */
+html[data-font-scale="sm"] {
+  --font-scale-factor: 0.9375;
+  --timer-scale-factor: 0.88;
+}
+
+html[data-font-scale="md"] {
+  --font-scale-factor: 1;
+  --timer-scale-factor: 1;
+}
+
+html[data-font-scale="lg"] {
+  --font-scale-factor: 1.09375;
+  --timer-scale-factor: 1.18;
+}
+
+html {
+  font-size: calc(16px * var(--font-scale-factor));
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+html[lang="en"] body {
+  font-family: var(--font-en);
+}
+
+html[lang="fa"] body {
+  font-family: var(--font-fa);
+  line-height: 1.65;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  overflow-x: clip;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.dark body {
+  letter-spacing: 0.005em;
+}
+
+html[lang="fa"].dark body {
+  letter-spacing: 0;
+}
+
+.font-num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+html[data-numerals="en"] .font-num {
+  font-family: var(--font-mono-en);
+}
+
+html[data-numerals="fa"] .font-num {
+  font-family: var(--font-fa);
+  font-feature-settings: "tnum" 1;
+}
+
+.timer-display {
+  font-size: calc(clamp(3rem, 11vw, 5.25rem) * var(--timer-scale-factor));
+  line-height: 1.05;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-hud-display {
+  font-size: calc(clamp(3.75rem, 18vw, 8.25rem) * var(--timer-scale-factor));
+  line-height: 0.98;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+@keyframes yal-warning-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.animate-yal-warning {
+  animation: yal-warning-pulse 900ms ease-in-out infinite;
+}
+
+/* Custom accessible range slider */
+input[type="range"].yal-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].yal-slider:focus-visible {
+  outline: none;
+}
+
+input[type="range"].yal-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--slider-track, var(--bg-surface-muted));
+}
+
+input[type="range"].yal-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  width: 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2.5px solid var(--bg-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  margin-top: -8px;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].yal-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+}
+
+input[type="range"].yal-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--accent-ring);
+}
+
+input[type="range"].yal-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--slider-track, var(--bg-surface-muted));
+}
+
+input[type="range"].yal-slider::-moz-range-thumb {
+  height: 20px;
+  width: 20px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2.5px solid var(--bg-surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+/* Smooth focus ring utility */
+.yal-focus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Safe area bottom padding for mobile nav */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Sheet & toast keyframes */
+@keyframes yal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes yal-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes yal-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-yal-fade {
+  animation: yal-fade-in 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-yal-sheet {
+  animation: yal-sheet-up 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (min-width: 640px) {
+  .animate-yal-sheet {
+    animation: yal-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+/* Directional mirror helper for RTL */
+html[dir="rtl"] .rtl-flip {
+  transform: scaleX(-1);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

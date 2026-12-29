@@ -1,0 +1,6 @@
+{
+  "name": "YAL — یل",
+  "description": "Offline-first bilingual (Persian/English) functional fitness, CrossFit, and bodyweight training application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F7F8FA" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="YAL" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>YAL — یل</title>
+    <meta name="description" content="Offline-first bilingual (Persian/English) functional fitness, CrossFit, and bodyweight training application." />
+    <meta property="og:title" content="YAL — یل" />
+    <meta property="og:description" content="Offline-first bilingual (Persian/English) functional fitness, CrossFit, and bodyweight training application." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('yal:settings:boot');
+          var boot = raw ? JSON.parse(raw) : null;
+          var lang = boot && boot.language === 'fa' ? 'fa' : 'en';
+          var dir = lang === 'fa' ? 'rtl' : 'ltr';
+          var mode = boot && boot.themeMode ? boot.themeMode : 'system';
+          var resolved =
+            mode === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : mode;
+          var root = document.documentElement;
+          root.setAttribute('lang', lang);
+          root.setAttribute('dir', dir);
+          root.classList.remove('dark', 'amoled');
+          if (resolved === 'dark') {
+            root.classList.add('dark');
+          } else if (resolved === 'amoled') {
+            root.classList.add('dark', 'amoled');
+          }
+          if (boot && boot.fontScale) {
+            root.setAttribute('data-font-scale', boot.fontScale);
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute(
+              'content',
+              resolved === 'amoled' ? '#000000' : resolved === 'dark' ? '#0E1116' : '#F7F8FA'
+            );
+          }
+        } catch (_) {
+          // Ignore storage access errors during boot
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
