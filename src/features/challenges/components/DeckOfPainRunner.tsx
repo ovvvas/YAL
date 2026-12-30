@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Pause, Play, RotateCcw, Save, Square } from 'lucide-react';
 import {
   playCueBeep,
   triggerHaptic,
@@ -10,54 +10,34 @@ import { localizeDigits } from '../../../core/utils/format';
 import { Button, Card, CardDivider, SegmentedControl, Toggle, useToast } from '../../../shared/ui';
 import type { Exercise } from '../../exercises/types';
 import { formatClockMs } from '../../timer/engine/formatClock';
-import { DeckOfPainEngine, type DeckOfPainSummary } from '../engines';
-import { appendChallengeLog } from '../storage/challengeRepository';
-import type { CardSuit, DeckOfPainConfig, PlayingCard } from '../types';
+import { DeckOfPainEngine, getRepsForRank, type DeckOfPainSummary } from '../engines';
+import {
+  appendChallengeLog,
+  loadDeckOfPainConfig,
+  saveDeckOfPainConfig,
+} from '../storage/challengeRepository';
+import type {
+  CardSuit,
+  CardValueUnit,
+  DeckOfPainConfig,
+  JokerCardConfig,
+  PlayingCard,
+} from '../types';
 import { ChallengeSplitChart } from './ChallengeSplitChart';
 import { ExerciseSelectField } from './ExerciseSelectField';
+import { PlayingCardVisual, SuitSvg } from './PlayingCardVisual';
 
-function SuitSvg({ suit, className }: { suit: CardSuit; className?: string }) {
-  if (suit === 'diamonds') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-        <path d="M12 2L20 12L12 22L4 12Z" />
-      </svg>
-    );
-  }
-  if (suit === 'hearts') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-      </svg>
-    );
-  }
-  if (suit === 'spades') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-        <path d="M12 2C9 6.2 4 9.5 4 13.7 4 16.2 6 18 8.3 18c1.3 0 2.5-.6 3.2-1.5-.2 1.8-.9 3.3-2.5 4.5h6c-1.6-1.2-2.3-2.7-2.5-4.5.7.9 1.9 1.5 3.2 1.5 2.3 0 4.3-1.8 4.3-4.3C20 9.5 15 6.2 12 2z" />
-      </svg>
-    );
-  }
-  if (suit === 'clubs') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-        <circle cx="12" cy="7.5" r="4" />
-        <circle cx="7.5" cy="13" r="3.8" />
-        <circle cx="16.5" cy="13" r="3.8" />
-        <path d="M11 13h2v6.2l2 2.8H9l2-2.8z" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M12 2l2.6 5.6L21 8.5l-4.5 4.3L17.6 19 12 16l-5.6 3 1.1-6.2L3 8.5l6.4-.9z" />
-    </svg>
-  );
+type MovementFilter = 'all' | 'dynamic' | 'isometric';
+
+function isIsometricExercise(ex: Exercise): boolean {
+  return ex.trackingType === 'time' || Boolean(ex.tags?.includes('isometric'));
 }
 
-function suitColorClass(suit: CardSuit): string {
+function suitSetupColorClass(suit: CardSuit, jokerIndex?: 1 | 2): string {
   if (suit === 'diamonds' || suit === 'hearts') return 'text-[#DC2626]';
-  if (suit === 'joker') return 'text-[var(--accent)]';
+  if (suit === 'joker') {
+    return jokerIndex === 2 ? 'text-[#B45309]' : 'text-[#DC2626]';
+  }
   return 'text-[var(--text-primary)]';
 }
 
@@ -66,6 +46,11 @@ export interface DeckOfPainRunnerProps {
   onBack: () => void;
   onLogged?: () => void;
 }
+
+const DEFAULT_JOKERS: [JokerCardConfig, JokerCardConfig] = [
+  { exerciseId: 'bw-broad-jump', value: 30, unit: 'reps' },
+  { exerciseId: 'bw-plank', value: 45, unit: 'seconds' },
+];
 
 const DEFAULT_CONFIG: DeckOfPainConfig = {
   suitExercises: {
@@ -77,13 +62,21 @@ const DEFAULT_CONFIG: DeckOfPainConfig = {
   includeJokers: false,
   jokerExerciseId: 'bw-broad-jump',
   jokerReps: 30,
+  jokers: DEFAULT_JOKERS,
 };
+
+const QUICK_REPS = [15, 20, 30, 40, 50] as const;
+const QUICK_SECONDS = [20, 30, 45, 60, 90] as const;
 
 export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunnerProps) {
   const { settings, t } = useAppSettings();
   const { showToast } = useToast();
 
   const [config, setConfig] = useState<DeckOfPainConfig>(DEFAULT_CONFIG);
+  const [jokerFilters, setJokerFilters] = useState<[MovementFilter, MovementFilter]>([
+    'all',
+    'all',
+  ]);
   const [phase, setPhase] = useState<'setup' | 'countdown' | 'active' | 'summary'>('setup');
   const [countdownSec, setCountdownSec] = useState(3);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -93,6 +86,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
   const [totalCards, setTotalCards] = useState(52);
   const [isPaused, setIsPaused] = useState(false);
   const [summary, setSummary] = useState<DeckOfPainSummary | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
 
   const engineRef = useRef<DeckOfPainEngine | null>(null);
   const startedAtIsoRef = useRef<string>('');
@@ -110,12 +104,113 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
     [exerciseMap, settings.language]
   );
 
+  // Resolve safe default joker fallback if 'bw-plank' doesn't exist in custom list
+  const effectiveDefaultConfig = useMemo<DeckOfPainConfig>(() => {
+    const firstIso = exercises.find(isIsometricExercise)?.id;
+    const j2Fallback = exerciseMap.has('bw-plank')
+      ? 'bw-plank'
+      : firstIso ?? 'bw-broad-jump';
+    return {
+      ...DEFAULT_CONFIG,
+      jokers: [
+        { exerciseId: 'bw-broad-jump', value: 30, unit: 'reps' },
+        { exerciseId: j2Fallback, value: firstIso || exerciseMap.has('bw-plank') ? 45 : 30, unit: firstIso || exerciseMap.has('bw-plank') ? 'seconds' : 'reps' },
+      ],
+    };
+  }, [exercises, exerciseMap]);
+
+  // Load saved Deck of Pain configuration on mount
+  useEffect(() => {
+    let active = true;
+    void loadDeckOfPainConfig(effectiveDefaultConfig).then((loaded) => {
+      if (active) setConfig(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [effectiveDefaultConfig]);
+
   // Release wake lock on unmount
   useEffect(() => {
     return () => {
       void wakeLockService.release();
     };
   }, []);
+
+  const resolvedJokers = useMemo<[JokerCardConfig, JokerCardConfig]>(() => {
+    return (
+      config.jokers ?? [
+        { exerciseId: config.jokerExerciseId, value: config.jokerReps, unit: 'reps' },
+        { exerciseId: config.jokerExerciseId, value: config.jokerReps, unit: 'reps' },
+      ]
+    );
+  }, [config.jokers, config.jokerExerciseId, config.jokerReps]);
+
+  const updateJoker = useCallback(
+    (index: 0 | 1, patch: Partial<JokerCardConfig>) => {
+      setConfig((prev) => {
+        const current: [JokerCardConfig, JokerCardConfig] = prev.jokers
+          ? [{ ...prev.jokers[0] }, { ...prev.jokers[1] }]
+          : [
+              { exerciseId: prev.jokerExerciseId, value: prev.jokerReps, unit: 'reps' },
+              { exerciseId: prev.jokerExerciseId, value: prev.jokerReps, unit: 'reps' },
+            ];
+        current[index] = {
+          ...current[index],
+          ...patch,
+        };
+        return {
+          ...prev,
+          jokerExerciseId: current[0].exerciseId,
+          jokerReps: current[0].value,
+          jokers: current,
+        };
+      });
+    },
+    []
+  );
+
+  const getFilteredExercisesForJoker = useCallback(
+    (index: 0 | 1, currentExId: string) => {
+      const mode = jokerFilters[index];
+      if (mode === 'all') return exercises;
+      const filtered = exercises.filter((ex) =>
+        mode === 'isometric' ? isIsometricExercise(ex) : !isIsometricExercise(ex)
+      );
+      if (filtered.some((ex) => ex.id === currentExId)) return filtered;
+      const current = exerciseMap.get(currentExId);
+      return current ? [current, ...filtered] : filtered;
+    },
+    [exerciseMap, exercises, jokerFilters]
+  );
+
+  const handleSaveConfig = async () => {
+    setSavingConfig(true);
+    try {
+      const saved = await saveDeckOfPainConfig({
+        ...config,
+        jokers: resolvedJokers,
+        jokerExerciseId: resolvedJokers[0].exerciseId,
+        jokerReps: resolvedJokers[0].value,
+      });
+      setConfig(saved);
+      showToast(t('challenge.dop.configSaved'), 'success');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const handleStart = async () => {
+    const normalized: DeckOfPainConfig = {
+      ...config,
+      jokers: resolvedJokers,
+      jokerExerciseId: resolvedJokers[0].exerciseId,
+      jokerReps: resolvedJokers[0].value,
+    };
+    setConfig(normalized);
+    void saveDeckOfPainConfig(normalized);
+    setPhase('countdown');
+  };
 
   // Monotonic 3-second countdown before deck starts
   useEffect(() => {
@@ -203,7 +298,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
     [onLogged, showToast, t]
   );
 
-  const handleNextCard = () => {
+  const handleNextCard = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || isPaused) return;
     triggerHaptic('light', settingsRef.current);
@@ -217,7 +312,24 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
     } else {
       setCurrentCard(engine.getCurrentStep());
     }
-  };
+  }, [isPaused, persistSummary]);
+
+  // Keyboard shortcut: Space / Enter advances card when active and not paused
+  useEffect(() => {
+    if (phase !== 'active' || isPaused) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON')) {
+        return;
+      }
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        handleNextCard();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, isPaused, handleNextCard]);
 
   const handleTogglePause = () => {
     const engine = engineRef.current;
@@ -249,6 +361,33 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
   };
 
   const progressPct = totalCards > 0 ? Math.round((completedCount / totalCards) * 100) : 0;
+  const remainingCards = Math.max(0, totalCards - completedCount);
+
+  const previewSuitCards: PlayingCard[] = useMemo(
+    () => [
+      { id: 'prev-spades', suit: 'spades', rank: 'A', reps: getRepsForRank('A'), unit: 'reps', exerciseId: config.suitExercises.spades },
+      { id: 'prev-hearts', suit: 'hearts', rank: 'K', reps: getRepsForRank('K'), unit: 'reps', exerciseId: config.suitExercises.hearts },
+      { id: 'prev-diamonds', suit: 'diamonds', rank: 'Q', reps: getRepsForRank('Q'), unit: 'reps', exerciseId: config.suitExercises.diamonds },
+      { id: 'prev-clubs', suit: 'clubs', rank: '7', reps: getRepsForRank('7'), unit: 'reps', exerciseId: config.suitExercises.clubs },
+    ],
+    [config.suitExercises]
+  );
+
+  const getUnitLabel = useCallback(
+    (unit?: CardValueUnit) =>
+      unit === 'seconds' ? t('challenge.dop.unitSeconds') : t('challenges.repsUnit'),
+    [t]
+  );
+
+  const getSuitCardLabel = useCallback(
+    (card: PlayingCard) => {
+      if (card.suit === 'joker') {
+        return card.jokerIndex === 2 ? t('challenge.dop.joker2Short') : t('challenge.dop.joker1Short');
+      }
+      return t(`challenge.suit.${card.suit}`);
+    },
+    [t]
+  );
 
   return (
     <div className="space-y-5">
@@ -271,100 +410,288 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
       </div>
 
       {phase === 'setup' && (
-        <Card className="space-y-5">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">
-              {t('challenge.deck-of-pain.title')}
-            </h2>
-            <p className="text-sm text-[var(--text-secondary)] mt-1">
-              {t('challenge.dop.ruleSummary')}
-            </p>
-          </div>
-
-          <CardDivider />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {(['diamonds', 'spades', 'hearts', 'clubs'] as const).map((suit) => (
-              <ExerciseSelectField
-                key={suit}
-                id={`dop-suit-${suit}`}
-                label={t(`challenge.suit.${suit}`)}
-                labelIcon={<SuitSvg suit={suit} className={`w-4 h-4 ${suitColorClass(suit)}`} />}
-                value={config.suitExercises[suit]}
-                exercises={exercises}
-                onChange={(exerciseId) =>
-                  setConfig((prev) => ({
-                    ...prev,
-                    suitExercises: { ...prev.suitExercises, [suit]: exerciseId },
-                  }))
-                }
-              />
-            ))}
-          </div>
-
-          <CardDivider />
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-sm font-medium text-[var(--text-primary)]">
-                {t('challenge.dop.includeJokers')}
-              </span>
-              <Toggle
-                checked={config.includeJokers}
-                onChange={(includeJokers) => setConfig((prev) => ({ ...prev, includeJokers }))}
-                ariaLabel={t('challenge.dop.includeJokers')}
-              />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Configuration column */}
+          <Card className="lg:col-span-7 space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-[var(--text-primary)]">
+                {t('challenge.deck-of-pain.title')}
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] mt-1">
+                {t('challenge.dop.ruleSummary')}
+              </p>
             </div>
-            {config.includeJokers && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+            <CardDivider />
+
+            {/* 4 Standard Suits */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => (
                 <ExerciseSelectField
-                  id="dop-joker-ex"
-                  label={t('challenge.dop.jokerExercise')}
-                  labelIcon={<SuitSvg suit="joker" className="w-4 h-4 text-[var(--accent)]" />}
-                  value={config.jokerExerciseId}
+                  key={suit}
+                  id={`dop-suit-${suit}`}
+                  label={t(`challenge.suit.${suit}`)}
+                  labelIcon={<SuitSvg suit={suit} className={`w-5 h-5 ${suitSetupColorClass(suit)}`} />}
+                  value={config.suitExercises[suit]}
                   exercises={exercises}
-                  onChange={(jokerExerciseId) =>
-                    setConfig((prev) => ({ ...prev, jokerExerciseId }))
+                  onChange={(exerciseId) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      suitExercises: { ...prev.suitExercises, [suit]: exerciseId },
+                    }))
                   }
                 />
-                <div className="space-y-1.5">
-                  <span className="text-xs font-medium text-[var(--text-secondary)]">
-                    {t('challenge.dop.jokerReps')}
-                  </span>
-                  <SegmentedControl<'20' | '30' | '40' | '50'>
-                    ariaLabel={t('challenge.dop.jokerReps')}
-                    value={String(config.jokerReps) as '20' | '30' | '40' | '50'}
-                    fullWidth
-                    onChange={(val) =>
-                      setConfig((prev) => ({
-                        ...prev,
-                        jokerReps: Number(val) as 20 | 30 | 40 | 50,
-                      }))
-                    }
-                    options={[
-                      { value: '20', label: localizeDigits(20, settings.numeralStyle) },
-                      { value: '30', label: localizeDigits(30, settings.numeralStyle) },
-                      { value: '40', label: localizeDigits(40, settings.numeralStyle) },
-                      { value: '50', label: localizeDigits(50, settings.numeralStyle) },
-                    ]}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+              ))}
+            </div>
 
-          <div className="pt-2">
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              iconStart={<Play className="w-5 h-5" />}
-              onClick={() => setPhase('countdown')}
-            >
-              {t('challenges.start')}
-            </Button>
-          </div>
-        </Card>
+            <CardDivider />
+
+            {/* Independent Joker Customization */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-sm font-semibold text-[var(--text-primary)] block">
+                    {t('challenge.dop.includeJokers')}
+                  </span>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {t('challenge.dop.jokerCustomDesc')}
+                  </span>
+                </div>
+                <Toggle
+                  checked={config.includeJokers}
+                  onChange={(includeJokers) => setConfig((prev) => ({ ...prev, includeJokers }))}
+                  ariaLabel={t('challenge.dop.includeJokers')}
+                />
+              </div>
+
+              {config.includeJokers && (
+                <div className="space-y-4 pt-1">
+                  {([0, 1] as const).map((idx) => {
+                    const jokerCfg = resolvedJokers[idx];
+                    const jNum = (idx === 0 ? 1 : 2) as 1 | 2;
+                    const quickPresets = jokerCfg.unit === 'seconds' ? QUICK_SECONDS : QUICK_REPS;
+                    const filteredList = getFilteredExercisesForJoker(idx, jokerCfg.exerciseId);
+
+                    return (
+                      <div
+                        key={jNum}
+                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/45 p-4 space-y-3.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <SuitSvg
+                              suit="joker"
+                              className={`w-5 h-5 ${suitSetupColorClass('joker', jNum)}`}
+                            />
+                            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                              {jNum === 1
+                                ? t('challenge.dop.joker1Title')
+                                : t('challenge.dop.joker2Title')}
+                            </h3>
+                          </div>
+                          <span className="font-num text-xs font-semibold text-[var(--text-secondary)]">
+                            {localizeDigits(jokerCfg.value, settings.numeralStyle)}{' '}
+                            {getUnitLabel(jokerCfg.unit)}
+                          </span>
+                        </div>
+
+                        {/* Movement type filter (All / Dynamic / Isometric) */}
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-[var(--text-secondary)]">
+                            {t('challenge.dop.movementType')}
+                          </span>
+                          <SegmentedControl<MovementFilter>
+                            ariaLabel={t('challenge.dop.movementType')}
+                            value={jokerFilters[idx]}
+                            fullWidth
+                            onChange={(nextMode) =>
+                              setJokerFilters((prev) => {
+                                const copy: [MovementFilter, MovementFilter] = [prev[0], prev[1]];
+                                copy[idx] = nextMode;
+                                return copy;
+                              })
+                            }
+                            options={[
+                              { value: 'all', label: t('challenge.dop.filterAll') },
+                              { value: 'dynamic', label: t('challenge.dop.filterDynamic') },
+                              { value: 'isometric', label: t('challenge.dop.filterIsometric') },
+                            ]}
+                          />
+                        </div>
+
+                        {/* Exercise selector */}
+                        <ExerciseSelectField
+                          id={`dop-joker-${jNum}-ex`}
+                          label={t('challenge.dop.jokerExercise')}
+                          labelIcon={
+                            <SuitSvg
+                              suit="joker"
+                              className={`w-4 h-4 ${suitSetupColorClass('joker', jNum)}`}
+                            />
+                          }
+                          value={jokerCfg.exerciseId}
+                          exercises={filteredList}
+                          onChange={(exerciseId) => {
+                            const picked = exerciseMap.get(exerciseId);
+                            const autoUnit: CardValueUnit =
+                              picked && isIsometricExercise(picked) ? 'seconds' : 'reps';
+                            updateJoker(idx, { exerciseId, unit: autoUnit });
+                          }}
+                        />
+
+                        {/* Unit toggle + Custom numeric value */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                          <div className="space-y-1.5">
+                            <span className="text-xs font-medium text-[var(--text-secondary)]">
+                              {t('challenge.dop.jokerUnit')}
+                            </span>
+                            <SegmentedControl<CardValueUnit>
+                              ariaLabel={t('challenge.dop.jokerUnit')}
+                              value={jokerCfg.unit}
+                              fullWidth
+                              onChange={(unit) => updateJoker(idx, { unit })}
+                              options={[
+                                { value: 'reps', label: t('challenges.repsUnit') },
+                                { value: 'seconds', label: t('challenge.dop.unitSeconds') },
+                              ]}
+                            />
+                          </div>
+
+                          <label className="space-y-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                            <span>
+                              {jokerCfg.unit === 'seconds'
+                                ? t('challenge.dop.jokerHoldSeconds')
+                                : t('challenge.dop.jokerReps')}
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={500}
+                              value={jokerCfg.value}
+                              onChange={(e) => {
+                                const parsed = Math.round(Number(e.target.value));
+                                if (Number.isFinite(parsed)) {
+                                  updateJoker(idx, {
+                                    value: Math.max(1, Math.min(500, parsed)),
+                                  });
+                                }
+                              }}
+                              className="yal-focus w-full min-h-[42px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-sm font-num font-bold text-[var(--text-primary)]"
+                            />
+                          </label>
+                        </div>
+
+                        {/* Quick numeric preset buttons */}
+                        <div className="flex flex-wrap gap-1.5">
+                          {quickPresets.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => updateJoker(idx, { value: preset })}
+                              className={`yal-focus min-h-[34px] px-3 rounded-lg text-xs font-num font-semibold border transition-colors cursor-pointer ${
+                                jokerCfg.value === preset
+                                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-[var(--accent)]'
+                                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--text-muted)]'
+                              }`}
+                            >
+                              {localizeDigits(preset, settings.numeralStyle)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <Button
+                variant="secondary"
+                size="lg"
+                disabled={savingConfig}
+                onClick={() => void handleSaveConfig()}
+                iconStart={<Save className="w-4 h-4" />}
+              >
+                {t('challenge.dop.saveConfig')}
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                iconStart={<Play className="w-5 h-5" />}
+                onClick={() => void handleStart()}
+              >
+                {t('challenges.start')}
+              </Button>
+            </div>
+          </Card>
+
+          {/* Live Playing Card Preview column */}
+          <Card className="lg:col-span-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                {t('challenge.dop.deckPreview')}
+              </h3>
+              <span className="text-xs text-[var(--text-muted)]">
+                {localizeDigits(config.includeJokers ? 54 : 52, settings.numeralStyle)}{' '}
+                {t('challenge.dop.cardsCount')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {previewSuitCards.map((card) => (
+                <PlayingCardVisual
+                  key={card.id}
+                  card={card}
+                  size="compact"
+                  exerciseName={getExerciseName(card.exerciseId)}
+                  suitLabel={getSuitCardLabel(card)}
+                  unitLabel={getUnitLabel(card.unit)}
+                  numeralStyle={settings.numeralStyle}
+                  language={settings.language}
+                />
+              ))}
+            </div>
+
+            {config.includeJokers && (
+              <>
+                <CardDivider />
+                <div className="space-y-2.5">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    {t('challenge.dop.jokerPreview')}
+                  </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    {([0, 1] as const).map((idx) => {
+                      const j = resolvedJokers[idx];
+                      const previewCard: PlayingCard = {
+                        id: `preview-joker-${idx + 1}`,
+                        suit: 'joker',
+                        rank: 'JOKER',
+                        reps: j.value,
+                        unit: j.unit,
+                        jokerIndex: (idx + 1) as 1 | 2,
+                        exerciseId: j.exerciseId,
+                      };
+                      return (
+                        <PlayingCardVisual
+                          key={previewCard.id}
+                          card={previewCard}
+                          size="compact"
+                          exerciseName={getExerciseName(j.exerciseId)}
+                          suitLabel={getSuitCardLabel(previewCard)}
+                          unitLabel={getUnitLabel(j.unit)}
+                          numeralStyle={settings.numeralStyle}
+                          language={settings.language}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </Card>
+        </div>
       )}
 
       {phase === 'countdown' && (
@@ -382,9 +709,9 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
       )}
 
       {phase === 'active' && currentCard && (
-        <div className="space-y-4">
+        <div className="max-w-xl mx-auto space-y-5">
           {/* HUD Top Metrics */}
-          <Card className="space-y-3">
+          <Card className="space-y-3 py-4">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs text-[var(--text-muted)]">{t('challenges.elapsed')}</div>
@@ -428,54 +755,40 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
               <span>
                 {t('challenges.remaining')}:{' '}
                 <strong className="font-num text-[var(--text-primary)]">
-                  {localizeDigits(Math.max(0, totalCards - completedCount), settings.numeralStyle)}
+                  {localizeDigits(remainingCards, settings.numeralStyle)}
                 </strong>
               </span>
             </div>
           </Card>
 
-          {/* Playing Card */}
-          <Card className="relative flex flex-col items-center justify-between gap-6 py-8 px-6 min-h-[300px] border-2 border-[var(--border-subtle)]">
-            <div className="w-full flex items-center justify-between">
-              <div className={`flex items-center gap-1.5 font-num font-bold text-xl ${suitColorClass(currentCard.suit)}`}>
-                <span>{currentCard.rank === 'JOKER' ? '★' : currentCard.rank}</span>
-                <SuitSvg suit={currentCard.suit} className="w-5 h-5" />
-              </div>
-              <span className="text-xs font-medium text-[var(--text-muted)]">
-                {t(`challenge.suit.${currentCard.suit}`)}
-              </span>
-            </div>
+          {/* Standard Playing Card Focal Anchor */}
+          <div className="py-1">
+            <PlayingCardVisual
+              key={currentCard.id}
+              card={currentCard}
+              size="hero"
+              stacked
+              remainingCards={remainingCards}
+              animateDeal
+              exerciseName={getExerciseName(currentCard.exerciseId)}
+              suitLabel={getSuitCardLabel(currentCard)}
+              unitLabel={getUnitLabel(currentCard.unit)}
+              numeralStyle={settings.numeralStyle}
+              language={settings.language}
+              onClick={isPaused ? undefined : handleNextCard}
+            />
+          </div>
 
-            <div className="flex flex-col items-center text-center gap-3">
-              <SuitSvg
-                suit={currentCard.suit}
-                className={`w-16 h-16 ${suitColorClass(currentCard.suit)}`}
-              />
-              <div className="font-num text-6xl font-bold tracking-tight text-[var(--text-primary)]">
-                {localizeDigits(currentCard.reps, settings.numeralStyle)}
-              </div>
-              <div className="text-sm text-[var(--text-muted)]">
-                {t('challenges.repsUnit')}
-              </div>
-              <div className="text-lg font-semibold text-[var(--text-primary)] mt-1">
-                {getExerciseName(currentCard.exerciseId)}
-              </div>
-            </div>
-
-            <div className="w-full flex items-center justify-end">
-              <div className={`flex items-center gap-1.5 font-num font-bold text-xl rotate-180 ${suitColorClass(currentCard.suit)}`}>
-                <span>{currentCard.rank === 'JOKER' ? '★' : currentCard.rank}</span>
-                <SuitSvg suit={currentCard.suit} className="w-5 h-5" />
-              </div>
-            </div>
-          </Card>
+          <p className="text-center text-xs text-[var(--text-muted)]">
+            {t('challenge.dop.tapCardHint')}
+          </p>
 
           {/* Controls */}
           <Button
             variant="primary"
             size="lg"
             fullWidth
-            className="min-h-[56px] text-base"
+            className="min-h-[58px] text-base font-bold"
             disabled={isPaused}
             onClick={handleNextCard}
             iconStart={<CheckCircle2 className="w-5 h-5" />}
@@ -540,13 +853,15 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
               </div>
             </div>
             <div>
-              <div className="text-xs text-[var(--text-muted)]">{t('challenges.avgPerRep')}</div>
+              <div className="text-xs text-[var(--text-muted)]">
+                {summary.totalHoldSeconds > 0
+                  ? t('challenge.dop.totalHold')
+                  : t('challenges.avgPerRep')}
+              </div>
               <div dir="ltr" className="font-num text-xl font-bold text-[var(--text-primary)] mt-0.5">
-                {localizeDigits(
-                  (summary.avgTimePerRepMs / 1000).toFixed(1),
-                  settings.numeralStyle
-                )}
-                {t('challenges.secUnit')}
+                {summary.totalHoldSeconds > 0
+                  ? `${localizeDigits(summary.totalHoldSeconds, settings.numeralStyle)}${t('challenges.secUnit')}`
+                  : `${localizeDigits((summary.avgTimePerRepMs / 1000).toFixed(1), settings.numeralStyle)}${t('challenges.secUnit')}`}
               </div>
             </div>
           </div>
@@ -559,10 +874,18 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
             </h3>
             <div className="divide-y divide-[var(--border-subtle)]">
               {Object.entries(summary.repsByExercise).map(([exId, reps]) => (
-                <div key={exId} className="py-2 flex items-center justify-between text-sm">
+                <div key={`rep-${exId}`} className="py-2 flex items-center justify-between text-sm">
                   <span className="text-[var(--text-secondary)]">{getExerciseName(exId)}</span>
                   <span className="font-num font-semibold text-[var(--text-primary)]">
                     {localizeDigits(reps, settings.numeralStyle)} {t('challenges.repsUnit')}
+                  </span>
+                </div>
+              ))}
+              {Object.entries(summary.holdSecondsByExercise).map(([exId, secs]) => (
+                <div key={`sec-${exId}`} className="py-2 flex items-center justify-between text-sm">
+                  <span className="text-[var(--text-secondary)]">{getExerciseName(exId)}</span>
+                  <span className="font-num font-semibold text-[#B45309]">
+                    {localizeDigits(secs, settings.numeralStyle)} {t('challenge.dop.unitSeconds')}
                   </span>
                 </div>
               ))}

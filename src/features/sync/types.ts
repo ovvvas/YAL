@@ -1,6 +1,6 @@
 import type { AppSettings } from '../../core/types';
 import type { StoredIranian30dProgress } from '../challenges/storage/challengeRepository';
-import type { ChallengeLogEntry, GtgDailySession } from '../challenges/types';
+import type { ChallengeLogEntry, DeckOfPainConfig, GtgDailySession } from '../challenges/types';
 import type { EquipmentProfile } from '../equipment/types';
 import type { Exercise } from '../exercises/types';
 import type {
@@ -50,6 +50,7 @@ export interface YalBackupData {
   challengeHistory: ChallengeLogEntry[];
   activeGrooveSessions: GtgDailySession[];
   iranian30dProgress: StoredIranian30dProgress | null;
+  deckOfPainConfig: DeckOfPainConfig | null;
   profile: UserProfile | null;
   weightLogs: WeightEntry[];
   typedGoals: TypedGoal[];

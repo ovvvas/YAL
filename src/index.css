@@ -286,6 +286,32 @@ html[dir="rtl"] .rtl-flip {
   transform: scaleX(-1);
 }
 
+/* Deck of Pain: authentic playing card linen stock & deal animation */
+.yal-playing-card-stock {
+  background-color: #FCFBF7;
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.032) 0.75px, transparent 0.75px),
+    radial-gradient(rgba(15, 23, 42, 0.022) 0.75px, transparent 0.75px),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.75) 0%, rgba(244, 241, 232, 0.45) 100%);
+  background-size: 12px 12px, 12px 12px, 100% 100%;
+  background-position: 0 0, 6px 6px, 0 0;
+}
+
+@keyframes yal-card-deal {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96) rotate(-1.5deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.animate-yal-card-deal {
+  animation: yal-card-deal 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,

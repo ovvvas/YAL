@@ -4,11 +4,12 @@ import { migrateAndNormalizeSettings, saveSettings } from '../../core/storage/se
 import { SETTINGS_STORAGE_KEY, type AppSettings } from '../../core/types';
 import {
   CHALLENGE_LOGS_STORAGE_KEY,
+  DECK_OF_PAIN_CONFIG_STORAGE_KEY,
   GTG_DAILY_STORAGE_KEY,
   IRANIAN_30D_STORAGE_KEY,
   type StoredIranian30dProgress,
 } from '../challenges/storage/challengeRepository';
-import type { ChallengeLogEntry, GtgDailySession } from '../challenges/types';
+import type { ChallengeLogEntry, DeckOfPainConfig, GtgDailySession } from '../challenges/types';
 import { EQUIPMENT_STORAGE_KEY } from '../equipment/equipmentRepository';
 import type { EquipmentProfile } from '../equipment/types';
 import { CUSTOM_EXERCISES_STORAGE_KEY } from '../exercises/exerciseService';
@@ -56,6 +57,7 @@ function emptyBackupData(): YalBackupData {
     challengeHistory: [],
     activeGrooveSessions: [],
     iranian30dProgress: null,
+    deckOfPainConfig: null,
     profile: null,
     weightLogs: [],
     typedGoals: [],
@@ -252,6 +254,11 @@ export async function validateAndMigrateBackup(rawJson: string): Promise<BackupV
       activeGrooveSessions:
         gtgRaw && typeof gtgRaw === 'object' ? [gtgRaw as GtgDailySession] : [],
       iranian30dProgress: normalizeIranian30d(entries[IRANIAN_30D_STORAGE_KEY]),
+      deckOfPainConfig:
+        entries[DECK_OF_PAIN_CONFIG_STORAGE_KEY] &&
+        typeof entries[DECK_OF_PAIN_CONFIG_STORAGE_KEY] === 'object'
+          ? (entries[DECK_OF_PAIN_CONFIG_STORAGE_KEY] as DeckOfPainConfig)
+          : null,
       profile:
         rawProfile && typeof rawProfile === 'object' && !Array.isArray(rawProfile)
           ? normalizeUserProfile(rawProfile as Partial<UserProfile>)
@@ -314,6 +321,12 @@ export async function validateAndMigrateBackup(rawJson: string): Promise<BackupV
     challengeHistory: asArray<ChallengeLogEntry>(rawData.challengeHistory),
     activeGrooveSessions: asArray<GtgDailySession>(rawData.activeGrooveSessions),
     iranian30dProgress: normalizeIranian30d(rawData.iranian30dProgress),
+    deckOfPainConfig:
+      rawData.deckOfPainConfig &&
+      typeof rawData.deckOfPainConfig === 'object' &&
+      !Array.isArray(rawData.deckOfPainConfig)
+        ? (rawData.deckOfPainConfig as DeckOfPainConfig)
+        : null,
     profile:
       rawData.profile && typeof rawData.profile === 'object' && !Array.isArray(rawData.profile)
         ? normalizeUserProfile(rawData.profile as Partial<UserProfile>)
@@ -353,6 +366,7 @@ export async function buildPortableBackup(): Promise<YalBackupFile> {
     challengeHistory,
     gtgDaily,
     iranian30d,
+    deckOfPainConfig,
     profile,
     weightLogs,
     typedGoals,
@@ -370,6 +384,7 @@ export async function buildPortableBackup(): Promise<YalBackupFile> {
     adapter.get<ChallengeLogEntry[]>(CHALLENGE_LOGS_STORAGE_KEY),
     adapter.get<GtgDailySession>(GTG_DAILY_STORAGE_KEY),
     adapter.get<StoredIranian30dProgress>(IRANIAN_30D_STORAGE_KEY),
+    adapter.get<DeckOfPainConfig>(DECK_OF_PAIN_CONFIG_STORAGE_KEY),
     adapter.get<UserProfile>(USER_PROFILE_STORAGE_KEY),
     adapter.get<WeightEntry[]>(WEIGHT_LOGS_STORAGE_KEY),
     adapter.get<TypedGoal[]>(TYPED_GOALS_STORAGE_KEY),
@@ -391,6 +406,7 @@ export async function buildPortableBackup(): Promise<YalBackupFile> {
     challengeHistory: asArray<ChallengeLogEntry>(challengeHistory),
     activeGrooveSessions: gtgDaily ? [gtgDaily] : [],
     iranian30dProgress: normalizeIranian30d(iranian30d),
+    deckOfPainConfig: deckOfPainConfig ?? null,
     profile: profile ? normalizeUserProfile(profile) : null,
     weightLogs: asArray<WeightEntry>(weightLogs),
     typedGoals: asArray<TypedGoal>(typedGoals),
@@ -445,6 +461,11 @@ export async function restorePortableBackup(
       await adapter.set(IRANIAN_30D_STORAGE_KEY, normalizeIranian30d(data.iranian30dProgress));
     } else {
       await adapter.remove(IRANIAN_30D_STORAGE_KEY);
+    }
+    if (data.deckOfPainConfig) {
+      await adapter.set(DECK_OF_PAIN_CONFIG_STORAGE_KEY, data.deckOfPainConfig);
+    } else {
+      await adapter.remove(DECK_OF_PAIN_CONFIG_STORAGE_KEY);
     }
     if (data.profile) {
       await adapter.set(USER_PROFILE_STORAGE_KEY, normalizeUserProfile(data.profile));
@@ -522,6 +543,9 @@ export async function restorePortableBackup(
         await adapter.set(IRANIAN_30D_STORAGE_KEY, incoming30d);
       }
     }
+    if (data.deckOfPainConfig) {
+      await adapter.set(DECK_OF_PAIN_CONFIG_STORAGE_KEY, data.deckOfPainConfig);
+    }
     if (data.profile) {
       await adapter.set(USER_PROFILE_STORAGE_KEY, normalizeUserProfile(data.profile));
     }
@@ -594,6 +618,7 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
     challengeHistory,
     gtgDaily,
     iranian30d,
+    deckOfPainConfig,
     profile,
     weightLogs,
     typedGoals,
@@ -611,6 +636,7 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
     adapter.get(CHALLENGE_LOGS_STORAGE_KEY),
     adapter.get(GTG_DAILY_STORAGE_KEY),
     adapter.get(IRANIAN_30D_STORAGE_KEY),
+    adapter.get(DECK_OF_PAIN_CONFIG_STORAGE_KEY),
     adapter.get(USER_PROFILE_STORAGE_KEY),
     adapter.get(WEIGHT_LOGS_STORAGE_KEY),
     adapter.get(TYPED_GOALS_STORAGE_KEY),
@@ -623,7 +649,11 @@ export async function getStorageBreakdown(): Promise<StorageBreakdown> {
   const settingsBytes = byteSize(settings) + byteSize(timerPresets) + byteSize(equipment);
   const workoutsBytes = byteSize(favoriteWods) + byteSize(workoutHistory) + byteSize(timerLogs);
   const routinesBytes = byteSize(routines) + byteSize(schedules);
-  const challengesBytes = byteSize(challengeHistory) + byteSize(gtgDaily) + byteSize(iranian30d);
+  const challengesBytes =
+    byteSize(challengeHistory) +
+    byteSize(gtgDaily) +
+    byteSize(iranian30d) +
+    byteSize(deckOfPainConfig);
   const customExercisesBytes = byteSize(customExercises);
   const profileBytes =
     byteSize(profile) + byteSize(weightLogs) + byteSize(typedGoals) + byteSize(strengthLogs);

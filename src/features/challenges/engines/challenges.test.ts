@@ -80,6 +80,49 @@ describe('DeckOfPainEngine', () => {
       deck52.reduce((sum, c) => sum + c.reps, 0),
       99 * 4
     );
+
+    // Independent per-Joker customization (reps + isometric hold seconds)
+    const customJokerDeck = buildDeck(
+      {
+        ...BASE_DECK_CONFIG,
+        includeJokers: true,
+        jokers: [
+          { exerciseId: 'bw-burpee', value: 25, unit: 'reps' },
+          { exerciseId: 'bw-plank', value: 60, unit: 'seconds' },
+        ],
+      },
+      createSeededRng(17)
+    );
+    assert.equal(customJokerDeck.length, 54);
+    const j1 = customJokerDeck.find((c) => c.id === 'joker-1');
+    const j2 = customJokerDeck.find((c) => c.id === 'joker-2');
+    assert.equal(j1?.exerciseId, 'bw-burpee');
+    assert.equal(j1?.reps, 25);
+    assert.equal(j1?.unit, 'reps');
+    assert.equal(j1?.jokerIndex, 1);
+    assert.equal(j2?.exerciseId, 'bw-plank');
+    assert.equal(j2?.reps, 60);
+    assert.equal(j2?.unit, 'seconds');
+    assert.equal(j2?.jokerIndex, 2);
+
+    // Summary tracks reps and hold seconds separately
+    const customEngine = new DeckOfPainEngine(
+      {
+        ...BASE_DECK_CONFIG,
+        includeJokers: true,
+        jokers: [
+          { exerciseId: 'bw-burpee', value: 25, unit: 'reps' },
+          { exerciseId: 'bw-plank', value: 60, unit: 'seconds' },
+        ],
+      },
+      { rng: createSeededRng(23) }
+    );
+    customEngine.start();
+    for (let i = 0; i < 54; i += 1) customEngine.advance();
+    const customSummary = customEngine.getSummary();
+    assert.equal(customSummary.totalReps, 99 * 4 + 25);
+    assert.equal(customSummary.totalHoldSeconds, 60);
+    assert.equal(customSummary.holdSecondsByExercise['bw-plank'], 60);
   });
 
   it('shuffles deterministically with Fisher-Yates without losing elements', () => {

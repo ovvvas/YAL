@@ -76,11 +76,21 @@ export type CardRank =
   | 'A'
   | 'JOKER';
 
+export type CardValueUnit = 'reps' | 'seconds';
+
+export interface JokerCardConfig {
+  exerciseId: string;
+  value: number; // custom reps or hold seconds (1–500)
+  unit: CardValueUnit;
+}
+
 export interface PlayingCard {
   id: string;
   suit: CardSuit;
   rank: CardRank;
   reps: number;
+  unit?: CardValueUnit; // defaults to 'reps'
+  jokerIndex?: 1 | 2;
   exerciseId: string;
 }
 
@@ -109,7 +119,8 @@ export interface DeckOfPainConfig {
   };
   includeJokers: boolean;
   jokerExerciseId: string;
-  jokerReps: 20 | 30 | 40 | 50;
+  jokerReps: number;
+  jokers?: [JokerCardConfig, JokerCardConfig];
 }
 
 /* ---------- Greasing the Groove Types ---------- */

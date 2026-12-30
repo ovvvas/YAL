@@ -27,8 +27,8 @@ const RANKS: readonly Exclude<CardRank, 'JOKER'>[] = [
   'A',
 ];
 
-export function getRepsForRank(rank: CardRank, jokerReps: 20 | 30 | 40 | 50 = 30): number {
-  if (rank === 'JOKER') return jokerReps;
+export function getRepsForRank(rank: CardRank, jokerReps = 30): number {
+  if (rank === 'JOKER') return Math.max(1, Math.min(500, Math.round(jokerReps)));
   if (rank === 'A') return 12;
   if (rank === 'J' || rank === 'Q' || rank === 'K') return 11;
   return Number(rank);
@@ -70,18 +70,26 @@ export function buildDeck(config: DeckOfPainConfig, rng?: () => number): Playing
         suit,
         rank,
         reps: getRepsForRank(rank, config.jokerReps),
+        unit: 'reps',
         exerciseId,
       });
     }
   }
   if (config.includeJokers) {
     for (let j = 1; j <= 2; j += 1) {
+      const idx = (j === 1 ? 1 : 2) as 1 | 2;
+      const custom = config.jokers?.[j - 1];
+      const value = custom
+        ? Math.max(1, Math.min(500, Math.round(custom.value) || config.jokerReps || 30))
+        : Math.max(1, Math.min(500, Math.round(config.jokerReps) || 30));
       deck.push({
         id: `joker-${j}`,
         suit: 'joker',
         rank: 'JOKER',
-        reps: config.jokerReps,
-        exerciseId: config.jokerExerciseId,
+        reps: value,
+        unit: custom?.unit === 'seconds' ? 'seconds' : 'reps',
+        jokerIndex: idx,
+        exerciseId: custom?.exerciseId || config.jokerExerciseId,
       });
     }
   }
@@ -99,7 +107,7 @@ export function computeTenCardSplits(records: readonly CardTimingRecord[]): TenC
       endIndex: end,
       cardCount: slice.length,
       totalDurationMs: slice.reduce((sum, r) => sum + r.durationMs, 0),
-      totalReps: slice.reduce((sum, r) => sum + r.card.reps, 0),
+      totalReps: slice.reduce((sum, r) => sum + (r.card.unit === 'seconds' ? 0 : r.card.reps), 0),
     });
   }
   return splits;
@@ -108,6 +116,8 @@ export function computeTenCardSplits(records: readonly CardTimingRecord[]): TenC
 export interface DeckOfPainSummary extends ChallengeSummary {
   records: CardTimingRecord[];
   repsByExercise: Record<string, number>;
+  holdSecondsByExercise: Record<string, number>;
+  totalHoldSeconds: number;
   avgTimePerCardMs: number;
   avgTimePerRepMs: number;
   tenCardSplits: TenCardSplit[];
@@ -265,10 +275,21 @@ export class DeckOfPainEngine
 
   getSummary(): DeckOfPainSummary {
     const totalElapsedMs = this.getElapsedMs();
-    const totalReps = this.records.reduce((sum, r) => sum + r.card.reps, 0);
+    let totalReps = 0;
+    let totalHoldSeconds = 0;
     const repsByExercise: Record<string, number> = {};
+    const holdSecondsByExercise: Record<string, number> = {};
+
     for (const r of this.records) {
-      repsByExercise[r.card.exerciseId] = (repsByExercise[r.card.exerciseId] ?? 0) + r.card.reps;
+      if (r.card.unit === 'seconds') {
+        totalHoldSeconds += r.card.reps;
+        holdSecondsByExercise[r.card.exerciseId] =
+          (holdSecondsByExercise[r.card.exerciseId] ?? 0) + r.card.reps;
+      } else {
+        totalReps += r.card.reps;
+        repsByExercise[r.card.exerciseId] =
+          (repsByExercise[r.card.exerciseId] ?? 0) + r.card.reps;
+      }
     }
     const tenCardSplits = computeTenCardSplits(this.records);
     const avgTimePerCardMs = this.records.length > 0 ? totalElapsedMs / this.records.length : 0;
@@ -288,6 +309,8 @@ export class DeckOfPainEngine
       })),
       records: [...this.records],
       repsByExercise,
+      holdSecondsByExercise,
+      totalHoldSeconds,
       avgTimePerCardMs,
       avgTimePerRepMs,
       tenCardSplits,
@@ -295,6 +318,7 @@ export class DeckOfPainEngine
         avgCardSec: Math.round(avgTimePerCardMs / 100) / 10,
         avgRepSec: Math.round(avgTimePerRepMs / 100) / 10,
         cardsCompleted: this.records.length,
+        ...(totalHoldSeconds > 0 ? { totalHoldSeconds } : {}),
       },
     };
   }

@@ -1,6 +1,6 @@
 import { eventBus } from '../../../core/events/eventBus';
 import { getStorageAdapter } from '../../../core/storage/adapters';
-import type { ChallengeLogEntry, GtgDailySession } from '../types';
+import type { ChallengeLogEntry, DeckOfPainConfig, GtgDailySession, JokerCardConfig } from '../types';
 
 export const CHALLENGE_LOGS_STORAGE_KEY = 'yal:challenges:logs';
 export const GTG_DAILY_STORAGE_KEY = 'yal:challenges:gtg-daily';
@@ -170,3 +170,100 @@ export async function resetIranian30dProgress(
 ): Promise<StoredIranian30dProgress> {
   return saveIranian30dProgress({ level, completedDays: [], selectedDay: 1 });
 }
+
+export const DECK_OF_PAIN_CONFIG_STORAGE_KEY = 'yal:challenges:deck-of-pain-config';
+
+function normalizeJokerConfig(raw: unknown, fallback: JokerCardConfig): JokerCardConfig {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const candidate = raw as Partial<JokerCardConfig>;
+  const exerciseId =
+    typeof candidate.exerciseId === 'string' && candidate.exerciseId.trim()
+      ? candidate.exerciseId
+      : fallback.exerciseId;
+  const value =
+    typeof candidate.value === 'number' && Number.isFinite(candidate.value) && candidate.value >= 1
+      ? Math.min(500, Math.round(candidate.value))
+      : fallback.value;
+  const unit = candidate.unit === 'seconds' ? 'seconds' : 'reps';
+  return { exerciseId, value, unit };
+}
+
+export function normalizeDeckOfPainConfig(
+  raw: unknown,
+  fallback: DeckOfPainConfig
+): DeckOfPainConfig {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const c = raw as Partial<DeckOfPainConfig>;
+  const defaultJokers: [JokerCardConfig, JokerCardConfig] = fallback.jokers ?? [
+    { exerciseId: fallback.jokerExerciseId, value: fallback.jokerReps, unit: 'reps' },
+    { exerciseId: fallback.jokerExerciseId, value: fallback.jokerReps, unit: 'reps' },
+  ];
+  const fallbackLegacyEx =
+    typeof c.jokerExerciseId === 'string' && c.jokerExerciseId.trim()
+      ? c.jokerExerciseId
+      : fallback.jokerExerciseId;
+  const fallbackLegacyReps =
+    typeof c.jokerReps === 'number' && Number.isFinite(c.jokerReps) && c.jokerReps >= 1
+      ? Math.min(500, Math.round(c.jokerReps))
+      : fallback.jokerReps;
+
+  const rawJokers = Array.isArray(c.jokers) ? c.jokers : [];
+  const joker1 = normalizeJokerConfig(rawJokers[0], {
+    ...defaultJokers[0],
+    exerciseId: fallbackLegacyEx || defaultJokers[0].exerciseId,
+    value: fallbackLegacyReps || defaultJokers[0].value,
+  });
+  const joker2 = normalizeJokerConfig(rawJokers[1], {
+    ...defaultJokers[1],
+    exerciseId: fallbackLegacyEx || defaultJokers[1].exerciseId,
+    value: fallbackLegacyReps || defaultJokers[1].value,
+  });
+
+  return {
+    suitExercises: {
+      diamonds:
+        typeof c.suitExercises?.diamonds === 'string' && c.suitExercises.diamonds
+          ? c.suitExercises.diamonds
+          : fallback.suitExercises.diamonds,
+      spades:
+        typeof c.suitExercises?.spades === 'string' && c.suitExercises.spades
+          ? c.suitExercises.spades
+          : fallback.suitExercises.spades,
+      hearts:
+        typeof c.suitExercises?.hearts === 'string' && c.suitExercises.hearts
+          ? c.suitExercises.hearts
+          : fallback.suitExercises.hearts,
+      clubs:
+        typeof c.suitExercises?.clubs === 'string' && c.suitExercises.clubs
+          ? c.suitExercises.clubs
+          : fallback.suitExercises.clubs,
+    },
+    includeJokers: Boolean(c.includeJokers),
+    jokerExerciseId: joker1.exerciseId,
+    jokerReps: joker1.value,
+    jokers: [joker1, joker2],
+  };
+}
+
+export async function loadDeckOfPainConfig(
+  fallback: DeckOfPainConfig
+): Promise<DeckOfPainConfig> {
+  try {
+    const adapter = await getStorageAdapter();
+    const raw = await adapter.get<unknown>(DECK_OF_PAIN_CONFIG_STORAGE_KEY);
+    if (raw) {
+      return normalizeDeckOfPainConfig(raw, fallback);
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return fallback;
+}
+
+export async function saveDeckOfPainConfig(config: DeckOfPainConfig): Promise<DeckOfPainConfig> {
+  const normalized = normalizeDeckOfPainConfig(config, config);
+  const adapter = await getStorageAdapter();
+  await adapter.set(DECK_OF_PAIN_CONFIG_STORAGE_KEY, normalized);
+  return normalized;
+}
+
