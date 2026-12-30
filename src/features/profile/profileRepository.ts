@@ -2,6 +2,7 @@ import { eventBus } from '../../core/events/eventBus';
 import { getStorageAdapter } from '../../core/storage/adapters';
 import { migrateLegacyGoalsFromProfile } from './metricsCalculator';
 import type {
+  GenderOption,
   StrengthLogEntry,
   TimerLogEntry,
   TypedGoal,
@@ -15,6 +16,18 @@ export const TYPED_GOALS_STORAGE_KEY = 'yal:profile:goals';
 export const STRENGTH_LOGS_STORAGE_KEY = 'yal:profile:strength-logs';
 export const TIMER_LOGS_STORAGE_KEY = 'yal:timer:logs';
 
+export function normalizeGender(raw: unknown): GenderOption {
+  return raw === 'female' ? 'female' : 'male';
+}
+
+export function normalizeUserProfile(raw: Partial<UserProfile>): UserProfile {
+  return {
+    ...createDefaultProfile(),
+    ...raw,
+    gender: normalizeGender(raw.gender),
+  };
+}
+
 export function createDefaultProfile(): UserProfile {
   return {
     displayName: '',
@@ -22,7 +35,7 @@ export function createDefaultProfile(): UserProfile {
     currentWeightKg: null,
     targetWeightKg: null,
     age: null,
-    gender: 'prefer-not-to-say',
+    gender: 'male',
     activityLevel: 'moderate',
     fitnessGoal: '',
     weeklyGoalMode: 'minutes',
@@ -37,7 +50,7 @@ export async function loadUserProfile(): Promise<UserProfile> {
     const adapter = await getStorageAdapter();
     const raw = await adapter.get<unknown>(USER_PROFILE_STORAGE_KEY);
     if (raw && typeof raw === 'object') {
-      return { ...createDefaultProfile(), ...(raw as Partial<UserProfile>) };
+      return normalizeUserProfile(raw as Partial<UserProfile>);
     }
   } catch {
     // fallback to defaults
@@ -47,7 +60,7 @@ export async function loadUserProfile(): Promise<UserProfile> {
 
 export async function saveUserProfile(profile: UserProfile): Promise<UserProfile> {
   const next: UserProfile = {
-    ...profile,
+    ...normalizeUserProfile(profile),
     updatedAt: new Date().toISOString(),
   };
   const adapter = await getStorageAdapter();

@@ -9,8 +9,8 @@ import {
 import { LocalOnlySyncProvider } from './syncProvider';
 import { BACKUP_SCHEMA_VERSION } from './types';
 
-describe('Phase 7 Sync, Backup & Schema Migration', () => {
-  it('migrates schemaVersion 1 flat envelope cleanly to schemaVersion 2', async () => {
+describe('Sync, Backup & Schema Migration', () => {
+  it('migrates schemaVersion 1 flat envelope cleanly to latest schema and normalizes legacy gender', async () => {
     const v1Payload = {
       app: 'YAL',
       schemaVersion: 1,
@@ -23,6 +23,10 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
           accentColor: '#EA580C',
         },
         'yal:wods:favorites': ['cindy', 'murph'],
+        'yal:profile': {
+          displayName: 'Legacy User',
+          gender: 'prefer-not-to-say',
+        },
         'yal:profile:weights': [
           { id: 'w1', dateKey: '2026-11-01', weightKg: 78, createdAt: '2026-11-01T08:00:00.000Z' },
         ],
@@ -43,9 +47,51 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
     assert.equal(result.backup.schemaVersion, BACKUP_SCHEMA_VERSION);
     assert.equal(result.backup.data.settings?.language, 'fa');
     assert.equal(result.backup.data.settings?.themeMode, 'amoled');
+    assert.equal(result.backup.data.profile?.gender, 'male');
     assert.deepEqual(result.backup.data.favoriteWods, ['cindy', 'murph']);
     assert.equal(result.counts.weightLogs, 1);
     assert.equal(result.counts.activeGrooveSessions, 1);
+  });
+
+  it('migrates schemaVersion 2 backup to schemaVersion 3 and normalizes legacy gender', async () => {
+    const v2Data = {
+      settings: null,
+      timerPresets: [],
+      equipment: null,
+      customExercises: [],
+      favoriteWods: ['cindy'],
+      customWods: [],
+      challengeHistory: [],
+      activeGrooveSessions: [],
+      profile: {
+        displayName: 'Athlete',
+        gender: 'other',
+      },
+      weightLogs: [],
+      workoutHistory: [],
+      timerLogs: [],
+    };
+    const sha256 = await computeSha256(JSON.stringify(v2Data));
+    const result = await validateAndMigrateBackup(
+      JSON.stringify({
+        app: 'YAL',
+        schemaVersion: 2,
+        exportedAt: '2026-12-20T12:00:00.000Z',
+        integrity: { sha256 },
+        data: v2Data,
+      })
+    );
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.sourceSchemaVersion, 2);
+    assert.equal(result.migrated, true);
+    assert.equal(result.backup.schemaVersion, BACKUP_SCHEMA_VERSION);
+    assert.equal(result.backup.data.profile?.gender, 'male');
+    assert.deepEqual(result.backup.data.typedGoals, []);
+    assert.deepEqual(result.backup.data.strengthLogs, []);
+    assert.deepEqual(result.backup.data.routines, []);
+    assert.deepEqual(result.backup.data.schedules, []);
+    assert.equal(result.backup.data.iranian30dProgress, null);
   });
 
   it('rejects malformed, wrong-app, future-schema, and checksum-corrupted backups', async () => {
@@ -54,7 +100,7 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
     if (!badJson.ok) assert.equal(badJson.errorCode, 'INVALID_JSON');
 
     const wrongApp = await validateAndMigrateBackup(
-      JSON.stringify({ app: 'OTHER', schemaVersion: 2, data: {} })
+      JSON.stringify({ app: 'OTHER', schemaVersion: 3, data: {} })
     );
     assert.equal(wrongApp.ok, false);
     if (!wrongApp.ok) assert.equal(wrongApp.errorCode, 'INVALID_APP');
@@ -70,7 +116,7 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
     const mismatch = await validateAndMigrateBackup(
       JSON.stringify({
         app: 'YAL',
-        schemaVersion: 2,
+        schemaVersion: 3,
         exportedAt: '2026-12-29T12:00:00.000Z',
         integrity: { sha256: goodHash },
         data: tamperedData,
@@ -80,7 +126,7 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
     if (!mismatch.ok) assert.equal(mismatch.errorCode, 'CHECKSUM_MISMATCH');
   });
 
-  it('validates v2 backup with matching SHA-256 checksum', async () => {
+  it('validates v3 backup with goals, strength logs, routines, schedules, iranian30d, and SHA-256 checksum', async () => {
     const data = {
       settings: null,
       timerPresets: [],
@@ -90,10 +136,23 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
       customWods: [],
       challengeHistory: [],
       activeGrooveSessions: [],
-      profile: null,
+      iranian30dProgress: {
+        level: 'intermediate',
+        completedDays: [1, 2, 3],
+        selectedDay: 4,
+        updatedAt: '2026-12-29T10:00:00.000Z',
+      },
+      profile: {
+        displayName: 'Sara',
+        gender: 'female',
+      },
       weightLogs: [],
+      typedGoals: [{ id: 'g1', type: 'BODY_WEIGHT', targetValue: 60 }],
+      strengthLogs: [{ id: 's1', exerciseId: 'squat', sets: 3, reps: 8, weightKg: 50 }],
       workoutHistory: [],
       timerLogs: [],
+      routines: [{ id: 'r1', title: 'Push Day' }],
+      schedules: [{ id: 'sch1', name: 'Weekly Split', days: [] }],
     };
     const sha256 = await computeSha256(JSON.stringify(data));
     const result = await validateAndMigrateBackup(
@@ -108,7 +167,13 @@ describe('Phase 7 Sync, Backup & Schema Migration', () => {
     assert.equal(result.ok, true);
     if (result.ok) {
       assert.equal(result.migrated, false);
+      assert.equal(result.backup.data.profile?.gender, 'female');
       assert.equal(result.counts.favoriteWods, 1);
+      assert.equal(result.counts.iranian30dProgress, 3);
+      assert.equal(result.counts.typedGoals, 1);
+      assert.equal(result.counts.strengthLogs, 1);
+      assert.equal(result.counts.routines, 1);
+      assert.equal(result.counts.schedules, 1);
     }
   });
 

@@ -53,6 +53,7 @@ export function DataBackupPanel() {
   const [breakdown, setBreakdown] = useState<StorageBreakdown>({
     settingsBytes: 0,
     workoutsBytes: 0,
+    routinesBytes: 0,
     challengesBytes: 0,
     customExercisesBytes: 0,
     profileBytes: 0,
@@ -86,6 +87,7 @@ export function DataBackupPanel() {
       eventBus.on('timer:logged', () => void loadMeta()),
       eventBus.on('profile:updated', () => void loadMeta()),
       eventBus.on('exercises:updated', () => void loadMeta()),
+      eventBus.on('routines:updated', () => void loadMeta()),
     ];
     return () => unsubs.forEach((u) => u());
   }, [loadMeta]);
@@ -262,6 +264,7 @@ export function DataBackupPanel() {
                 [
                   ['sync.cat.settings', breakdown.settingsBytes],
                   ['sync.cat.workouts', breakdown.workoutsBytes],
+                  ['sync.cat.routines', breakdown.routinesBytes],
                   ['sync.cat.challenges', breakdown.challengesBytes],
                   ['sync.cat.exercises', breakdown.customExercisesBytes],
                   ['sync.cat.profile', breakdown.profileBytes],
@@ -411,9 +414,13 @@ export function DataBackupPanel() {
               {(
                 [
                   ['sync.count.workouts', pendingImport.counts.workoutHistory],
+                  ['sync.count.routines', pendingImport.counts.routines],
+                  ['sync.count.schedules', pendingImport.counts.schedules],
                   ['sync.count.challenges', pendingImport.counts.challengeHistory],
                   ['sync.count.exercises', pendingImport.counts.customExercises],
                   ['sync.count.weights', pendingImport.counts.weightLogs],
+                  ['sync.count.goals', pendingImport.counts.typedGoals],
+                  ['sync.count.strength', pendingImport.counts.strengthLogs],
                   ['sync.count.timers', pendingImport.counts.timerLogs],
                   ['sync.count.presets', pendingImport.counts.timerPresets],
                   ['sync.count.favorites', pendingImport.counts.favoriteWods],

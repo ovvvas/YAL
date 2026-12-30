@@ -83,7 +83,6 @@ describe('metricsCalculator', () => {
       gender: 'male',
     });
     assert.equal(maleBmr.value, 1780);
-    assert.equal(maleBmr.isNeutralEstimate, false);
 
     // Female: 10*60 + 6.25*165 - 5*28 - 161 = 600 + 1031.25 - 140 - 161 = 1330.25 -> 1330
     const femaleBmr = calculateBmrMifflinStJeor({
@@ -93,17 +92,6 @@ describe('metricsCalculator', () => {
       gender: 'female',
     });
     assert.equal(femaleBmr.value, 1330);
-    assert.equal(femaleBmr.isNeutralEstimate, false);
-
-    // Neutral midpoint when gender is not specified: -78
-    const neutralBmr = calculateBmrMifflinStJeor({
-      weightKg: 80,
-      heightCm: 180,
-      age: 30,
-      gender: 'prefer-not-to-say',
-    });
-    assert.equal(neutralBmr.value, 1697);
-    assert.equal(neutralBmr.isNeutralEstimate, true);
 
     // Missing fields return null cleanly
     const incomplete = calculateBmrMifflinStJeor({

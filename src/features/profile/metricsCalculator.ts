@@ -132,7 +132,6 @@ export function calculateBmi(
  * Basal Metabolic Rate using the Mifflin-St Jeor equation:
  * - Male:   10*weight(kg) + 6.25*height(cm) - 5*age + 5
  * - Female: 10*weight(kg) + 6.25*height(cm) - 5*age - 161
- * - Other / Prefer not to say: uses exact midpoint offset (-78) and flags isNeutralEstimate = true
  */
 export function calculateBmrMifflinStJeor(params: {
   weightKg: number | null | undefined;
@@ -148,7 +147,7 @@ export function calculateBmrMifflinStJeor(params: {
   }
 
   if (missingFields.length > 0) {
-    return { value: null, isNeutralEstimate: false, missingFields };
+    return { value: null, missingFields };
   }
 
   const base =
@@ -156,20 +155,10 @@ export function calculateBmrMifflinStJeor(params: {
     6.25 * (params.heightCm as number) -
     5 * (params.age as number);
 
-  let offset = -78;
-  let isNeutralEstimate = true;
-  if (params.gender === 'male') {
-    offset = 5;
-    isNeutralEstimate = false;
-  } else if (params.gender === 'female') {
-    offset = -161;
-    isNeutralEstimate = false;
-  }
-
+  const offset = params.gender === 'female' ? -161 : 5;
   const value = Math.round(base + offset);
   return {
     value: value > 0 && Number.isFinite(value) ? value : null,
-    isNeutralEstimate,
     missingFields: [],
   };
 }

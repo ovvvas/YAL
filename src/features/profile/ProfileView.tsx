@@ -387,7 +387,6 @@ export function ProfileView({ initialTab = 'overview' }: ProfileViewProps) {
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
                     kcal/{t('analytics.perDay')}
-                    {summary.bmr.isNeutralEstimate ? ` · ${t('analytics.neutralEstimate')}` : ''}
                   </div>
                 </>
               ) : (

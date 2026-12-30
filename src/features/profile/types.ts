@@ -3,7 +3,7 @@ import type { MuscleGroup } from '../exercises/types';
 import type { TimerMode, TimerSplit } from '../timer/engine/types';
 import type { WorkoutLogEntry } from '../wods/types';
 
-export type GenderOption = 'prefer-not-to-say' | 'female' | 'male' | 'other';
+export type GenderOption = 'female' | 'male';
 export type WeeklyGoalMode = 'minutes' | 'days';
 
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
@@ -192,7 +192,6 @@ export interface BmiResult {
 
 export interface BmrResult {
   value: number | null; // kcal/day
-  isNeutralEstimate: boolean; // true when gender is 'other' or 'prefer-not-to-say' (uses midpoint offset)
   missingFields: MissingMetricField[];
 }
 

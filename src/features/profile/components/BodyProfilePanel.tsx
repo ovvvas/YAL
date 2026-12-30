@@ -205,14 +205,12 @@ export function BodyProfilePanel({
             <label className="space-y-1.5 text-xs font-medium text-[var(--text-secondary)]">
               <span>{t('profile.gender')}</span>
               <select
-                value={draft.gender}
+                value={draft.gender === 'female' ? 'female' : 'male'}
                 onChange={(e) => setDraft((p) => ({ ...p, gender: e.target.value as GenderOption }))}
                 className="yal-focus w-full min-h-[44px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 text-sm text-[var(--text-primary)] cursor-pointer"
               >
-                <option value="prefer-not-to-say">{t('profile.gender.prefer-not-to-say')}</option>
                 <option value="female">{t('profile.gender.female')}</option>
                 <option value="male">{t('profile.gender.male')}</option>
-                <option value="other">{t('profile.gender.other')}</option>
               </select>
             </label>
 

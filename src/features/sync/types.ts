@@ -1,12 +1,20 @@
 import type { AppSettings } from '../../core/types';
+import type { StoredIranian30dProgress } from '../challenges/storage/challengeRepository';
 import type { ChallengeLogEntry, GtgDailySession } from '../challenges/types';
 import type { EquipmentProfile } from '../equipment/types';
 import type { Exercise } from '../exercises/types';
-import type { TimerLogEntry, UserProfile, WeightEntry } from '../profile/types';
+import type {
+  StrengthLogEntry,
+  TimerLogEntry,
+  TypedGoal,
+  UserProfile,
+  WeightEntry,
+} from '../profile/types';
+import type { WeeklySchedule, WorkoutRoutine } from '../routines/types';
 import type { CustomTimerPreset } from '../timer/engine/types';
 import type { Wod, WorkoutLogEntry } from '../wods/types';
 
-export const BACKUP_SCHEMA_VERSION = 2;
+export const BACKUP_SCHEMA_VERSION = 3;
 export const ROLLBACK_SNAPSHOT_KEY = 'yal:sync:rollback-snapshot';
 
 export interface BackupCounts {
@@ -17,9 +25,14 @@ export interface BackupCounts {
   customWods: number;
   challengeHistory: number;
   activeGrooveSessions: number;
+  iranian30dProgress: number;
   weightLogs: number;
+  typedGoals: number;
+  strengthLogs: number;
   workoutHistory: number;
   timerLogs: number;
+  routines: number;
+  schedules: number;
 }
 
 export interface BackupIntegrityMeta {
@@ -36,10 +49,15 @@ export interface YalBackupData {
   customWods: Wod[];
   challengeHistory: ChallengeLogEntry[];
   activeGrooveSessions: GtgDailySession[];
+  iranian30dProgress: StoredIranian30dProgress | null;
   profile: UserProfile | null;
   weightLogs: WeightEntry[];
+  typedGoals: TypedGoal[];
+  strengthLogs: StrengthLogEntry[];
   workoutHistory: WorkoutLogEntry[];
   timerLogs: TimerLogEntry[];
+  routines: WorkoutRoutine[];
+  schedules: WeeklySchedule[];
 }
 
 export interface YalBackupFile {
@@ -75,6 +93,7 @@ export type BackupValidationResult =
 export interface StorageBreakdown {
   settingsBytes: number;
   workoutsBytes: number;
+  routinesBytes: number;
   challengesBytes: number;
   customExercisesBytes: number;
   profileBytes: number;
