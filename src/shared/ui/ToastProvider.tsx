@@ -14,14 +14,25 @@ import { cn } from '../../core/utils/cn';
 
 export type ToastTone = 'info' | 'success' | 'error';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  showToast: (message: string, tone?: ToastTone, durationMs?: number) => void;
+  showToast: (
+    message: string,
+    tone?: ToastTone,
+    durationMs?: number,
+    action?: ToastAction
+  ) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -42,9 +53,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const showToast = useCallback(
-    (message: string, tone: ToastTone = 'info', durationMs = 3000) => {
+    (message: string, tone: ToastTone = 'info', durationMs = 3200, action?: ToastAction) => {
       const id = nextId.current++;
-      setItems((prev) => [...prev.slice(-2), { id, message, tone }]);
+      setItems((prev) => [...prev.slice(-2), { id, message, tone, action }]);
       const timer = window.setTimeout(() => {
         dismiss(id);
       }, durationMs);
@@ -89,6 +100,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <Info className="w-4 h-4 text-[var(--accent)] shrink-0" />
             )}
             <span className="flex-1 leading-snug">{item.message}</span>
+            {item.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  item.action?.onClick();
+                  dismiss(item.id);
+                }}
+                className="yal-focus shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
+              >
+                {item.action.label}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => dismiss(item.id)}

@@ -13,15 +13,30 @@ import { loadAllExercises } from '../exercises/exerciseService';
 import { SEED_EXERCISES } from '../exercises/seedExercises';
 import type { Exercise } from '../exercises/types';
 import { QuickWorkoutPanel } from '../quick-workout/QuickWorkoutPanel';
+import { loadRoutines, RoutinesView, routineToWod } from '../routines';
 import { SEED_WODS } from '../wods/seedWods';
 import { WodLibraryPanel } from '../wods/WodLibraryPanel';
 import { loadFavoriteWodIds, toggleFavoriteWodId } from '../wods/wodRepository';
 import type { Wod } from '../wods/types';
 import { WodRunnerView } from './WodRunnerView';
 
-export function WorkoutsView({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
+export type WorkoutsTab = 'wods' | 'quick' | 'routines' | 'schedule';
+
+export interface WorkoutsViewProps {
+  onNavigate: (route: NavRoute) => void;
+  initialTab?: WorkoutsTab | null;
+  initialRoutineId?: string | null;
+  onConsumedInitial?: () => void;
+}
+
+export function WorkoutsView({
+  onNavigate,
+  initialTab = null,
+  initialRoutineId = null,
+  onConsumedInitial,
+}: WorkoutsViewProps) {
   const { t } = useAppSettings();
-  const [tab, setTab] = useState<'wods' | 'quick'>('wods');
+  const [tab, setTab] = useState<WorkoutsTab>('wods');
   const [ownedEquipmentIds, setOwnedEquipmentIds] = useState<EquipmentId[]>([]);
   const [allExercises, setAllExercises] = useState<Exercise[]>(() => [...SEED_EXERCISES]);
   const [favoriteList, setFavoriteList] = useState<string[]>([]);
@@ -51,6 +66,25 @@ export function WorkoutsView({ onNavigate }: { onNavigate: (route: NavRoute) => 
     () => new Map(allExercises.map((ex) => [ex.id, ex])),
     [allExercises]
   );
+
+  // Handle deep-links from Dashboard's Today's Plan card
+  useEffect(() => {
+    if (!initialTab && !initialRoutineId) return;
+    if (initialTab) setTab(initialTab);
+    if (initialRoutineId) {
+      void loadRoutines().then((list) => {
+        const found = list.find((r) => r.id === initialRoutineId);
+        if (found) {
+          setActiveRun({
+            wod: routineToWod(found, exercisesById),
+            source: 'quick-generator',
+          });
+        }
+      });
+    }
+    onConsumedInitial?.();
+  }, [initialTab, initialRoutineId, exercisesById, onConsumedInitial]);
+
   const ownedSet = useMemo(() => new Set<string>(ownedEquipmentIds), [ownedEquipmentIds]);
   const favoriteIds = useMemo(() => new Set<string>(favoriteList), [favoriteList]);
 
@@ -87,8 +121,8 @@ export function WorkoutsView({ onNavigate }: { onNavigate: (route: NavRoute) => 
         }
       />
 
-      <div className="max-w-sm">
-        <SegmentedControl<'wods' | 'quick'>
+      <div className="overflow-x-auto pb-1">
+        <SegmentedControl<WorkoutsTab>
           ariaLabel={t('workouts.title')}
           value={tab}
           onChange={setTab}
@@ -96,6 +130,8 @@ export function WorkoutsView({ onNavigate }: { onNavigate: (route: NavRoute) => 
           options={[
             { value: 'wods', label: t('workouts.tabWods') },
             { value: 'quick', label: t('workouts.tabQuick') },
+            { value: 'routines', label: t('routines.subTabList') },
+            { value: 'schedule', label: t('routines.subTabSchedule') },
           ]}
         />
       </div>
@@ -109,12 +145,24 @@ export function WorkoutsView({ onNavigate }: { onNavigate: (route: NavRoute) => 
           onToggleFavorite={handleToggleFavorite}
           onStartWod={(wod) => setActiveRun({ wod, source: 'library' })}
         />
-      ) : (
+      ) : tab === 'quick' ? (
         <QuickWorkoutPanel
           allExercises={allExercises}
           exercisesById={exercisesById}
           savedEquipmentIds={ownedEquipmentIds}
           onStartWod={(wod) => setActiveRun({ wod, source: 'quick-generator' })}
+        />
+      ) : (
+        <RoutinesView
+          initialSubTab={tab === 'schedule' ? 'schedule' : 'list'}
+          exercises={allExercises}
+          exercisesById={exercisesById}
+          onStartRoutine={(routine) =>
+            setActiveRun({
+              wod: routineToWod(routine, exercisesById),
+              source: 'quick-generator',
+            })
+          }
         />
       )}
     </div>

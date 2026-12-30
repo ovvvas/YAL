@@ -46,15 +46,23 @@ import type {
 } from '../profile/types';
 import { formatClockMs } from '../timer/engine/formatClock';
 import { loadWorkoutLogs } from '../wods/wodRepository';
+import { TodaysPlanCard } from '../routines';
 import { BmiTrendChart } from './components/BmiTrendChart';
 import { ProgressTrendChart } from './components/ProgressTrendChart';
 
 export interface DashboardViewProps {
   onNavigate: (route: NavRoute) => void;
   onStartChallenge?: (challengeId: ChallengeId) => void;
+  onStartRoutine?: (routineId: string) => void;
+  onOpenSchedule?: () => void;
 }
 
-export function DashboardView({ onNavigate, onStartChallenge }: DashboardViewProps) {
+export function DashboardView({
+  onNavigate,
+  onStartChallenge,
+  onStartRoutine,
+  onOpenSchedule,
+}: DashboardViewProps) {
   const { settings, t } = useAppSettings();
 
   const [profile, setProfile] = useState<UserProfile>(() => createDefaultProfile());
@@ -153,6 +161,17 @@ export function DashboardView({ onNavigate, onStartChallenge }: DashboardViewPro
             {t('dash.openProfile')}
           </Button>
         }
+      />
+
+      <TodaysPlanCard
+        onStartRoutine={(routineId) => {
+          if (onStartRoutine) onStartRoutine(routineId);
+          else onNavigate('workouts');
+        }}
+        onOpenSchedule={() => {
+          if (onOpenSchedule) onOpenSchedule();
+          else onNavigate('workouts');
+        }}
       />
 
       {/* Row 1: Daily Challenge + Weekly Workout Duration */}

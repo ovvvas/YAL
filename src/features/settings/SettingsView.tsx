@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { Check, ChevronRight, Volume2 } from 'lucide-react';
 import {
   isHapticsSupported,
+  isSpeechSupported,
   playCueBeep,
+  speakBilingualAnnouncement,
   triggerHaptic,
   wakeLockService,
 } from '../../core/audio/feedbackService';
 import { useAppSettings } from '../../core/context/AppSettingsContext';
+import { translate } from '../../core/i18n';
 import { ACCENT_PRESETS } from '../../core/theme/accents';
 import {
   APP_VERSION,
@@ -15,6 +18,7 @@ import {
   type NumeralStyle,
   type ThemeMode,
   type UnitSystem,
+  type VoiceLanguage,
 } from '../../core/types';
 import { cn } from '../../core/utils/cn';
 import {
@@ -44,6 +48,7 @@ export function SettingsView() {
 
   const wakeLockSupported = wakeLockService.isSupported();
   const hapticsSupported = isHapticsSupported();
+  const speechSupported = isSpeechSupported();
 
   const handleLanguageChange = (language: LanguageCode) => {
     void updateSettings({
@@ -56,6 +61,14 @@ export function SettingsView() {
     const played = playCueBeep('go', settings);
     triggerHaptic('success', settings);
     if (played) {
+      speakBilingualAnnouncement(
+        {
+          en: translate('en', 'settings.workout.voiceTestPhrase'),
+          fa: translate('fa', 'settings.workout.voiceTestPhrase'),
+        },
+        settings.voiceLanguage,
+        settings
+      );
       showToast(t('settings.workout.testFired'), 'success');
     } else {
       showToast(t('settings.workout.testMuted'), 'info');
@@ -355,6 +368,36 @@ export function SettingsView() {
                     valueLabel={`${localizeDigits(settings.beepVolume, settings.numeralStyle)}${t('common.percent')}`}
                   />
                 </div>
+              </div>
+
+              <CardDivider />
+
+              {/* Voice announcement language */}
+              <div className="px-5 py-4 space-y-3">
+                <div>
+                  <h3 className="text-base font-medium text-[var(--text-primary)]">
+                    {t('settings.workout.voiceLanguage')}
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                    {t('settings.workout.voiceLanguageDesc')}
+                  </p>
+                  {!speechSupported && (
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                      {t('settings.workout.voiceUnavailable')}
+                    </p>
+                  )}
+                </div>
+                <SegmentedControl<VoiceLanguage>
+                  ariaLabel={t('settings.workout.voiceLanguage')}
+                  value={settings.voiceLanguage}
+                  onChange={(voiceLanguage) => void updateSettings({ voiceLanguage })}
+                  fullWidth
+                  options={[
+                    { value: 'fa', label: t('settings.workout.voiceFa') },
+                    { value: 'en', label: t('settings.workout.voiceEn') },
+                    { value: 'dual', label: t('settings.workout.voiceDual') },
+                  ]}
+                />
               </div>
 
               <CardDivider />

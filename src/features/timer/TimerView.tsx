@@ -19,6 +19,7 @@ const TIMER_MODES: readonly TimerMode[] = [
   'amrap',
   'emom',
   'tabata',
+  'interval',
   'custom',
 ];
 
@@ -37,6 +38,12 @@ function createDefaultConfigs(): Record<TimerMode, TimerConfig> {
       sets: 1,
       restBetweenSetsSec: 60,
     },
+    interval: {
+      mode: 'interval',
+      workSec: 40,
+      restSec: 20,
+      sets: 5,
+    },
     custom: {
       mode: 'custom',
       blocks: [
@@ -49,16 +56,24 @@ function createDefaultConfigs(): Record<TimerMode, TimerConfig> {
 }
 
 export function TimerView({ onNavigate }: { onNavigate: (route: NavRoute) => void }) {
-  const { t } = useAppSettings();
+  const { settings, t } = useAppSettings();
   const [selectedMode, setSelectedMode] = useState<TimerMode>('amrap');
   const [configs, setConfigs] = useState<Record<TimerMode, TimerConfig>>(createDefaultConfigs);
+  const [leadInEnabled, setLeadInEnabled] = useState<boolean>(
+    () => settings.countdownLeadInSeconds > 0
+  );
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
 
   const activeConfig = useMemo(() => configs[selectedMode], [configs, selectedMode]);
+  const effectiveLeadInSec = leadInEnabled
+    ? Math.max(3, settings.countdownLeadInSeconds)
+    : 0;
 
   const {
     snapshot,
     wakeLockActive,
+    lastAnnouncement,
     start,
     pause,
     resume,
@@ -67,6 +82,8 @@ export function TimerView({ onNavigate }: { onNavigate: (route: NavRoute) => voi
     cancel,
     recordSplit,
   } = useWorkoutTimer(activeConfig, {
+    leadInSec: effectiveLeadInSec,
+    voiceAnnouncements: voiceEnabled,
     onComplete: (result) => {
       if (result.totalElapsedMs < 1000) return;
       void appendTimerLog({
@@ -173,6 +190,9 @@ export function TimerView({ onNavigate }: { onNavigate: (route: NavRoute) => voi
         <TimerActiveHud
           snapshot={snapshot}
           wakeLockActive={wakeLockActive}
+          lastAnnouncement={lastAnnouncement}
+          voiceEnabled={voiceEnabled}
+          onToggleVoice={setVoiceEnabled}
           onPause={pause}
           onResume={resume}
           onSplit={(label) => void recordSplit(label)}
@@ -188,6 +208,11 @@ export function TimerView({ onNavigate }: { onNavigate: (route: NavRoute) => voi
       ) : (
         <TimerConfigPanel
           config={activeConfig}
+          leadInEnabled={leadInEnabled}
+          leadInSec={effectiveLeadInSec}
+          voiceEnabled={voiceEnabled}
+          onToggleLeadIn={setLeadInEnabled}
+          onToggleVoice={setVoiceEnabled}
           onChange={updateCurrentConfig}
           onStart={start}
         />

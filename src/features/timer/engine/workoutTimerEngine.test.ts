@@ -309,6 +309,61 @@ describe('WorkoutTimerEngine — All 7 Modes & Split Math', () => {
     assert.equal(done.result?.roundsCompleted, 2);
   });
 
+  it('Interval mode builds work/rest/sets timeline, respects rest=0, and starts immediately when lead-in is disabled', () => {
+    const withRest = {
+      mode: 'interval' as const,
+      workSec: 40,
+      restSec: 20,
+      sets: 3,
+    };
+    const tl = buildTimeline(withRest);
+    // Work(40), Rest(20), Work(40), Rest(20), Work(40) => 160s (no rest after final set)
+    assert.equal(tl.length, 5);
+    assert.equal(estimateTotalDurationSec(withRest), 160);
+    assert.equal(tl[0].set, 1);
+    assert.equal(tl[0].totalSets, 3);
+    assert.equal(tl[4].set, 3);
+    assert.equal(tl[4].type, 'work');
+
+    const fake = createFakeClock(0);
+    const cues: TimerCueEvent[] = [];
+    const engine = new WorkoutTimerEngine(withRest, {
+      leadInSec: 0,
+      clock: fake.clock,
+      wallClock: fake.wallClock,
+      onCue: (c) => cues.push(c),
+    });
+
+    const startSnap = engine.start();
+    // Lead-in disabled => immediately RUNNING at 0ms
+    assert.equal(startSnap.state, 'RUNNING');
+    assert.equal(startSnap.currentPhase, 'work');
+    assert.equal(startSnap.currentSet, 1);
+    assert.equal(startSnap.totalSets, 3);
+    assert.equal(cues.includes('countdown-tick'), false);
+
+    fake.advance(40000);
+    const restSnap = engine.sync();
+    assert.equal(restSnap.currentPhase, 'rest');
+    assert.equal(restSnap.nextBlock?.set, 2);
+
+    fake.advance(20000);
+    const set2Snap = engine.sync();
+    assert.equal(set2Snap.currentPhase, 'work');
+    assert.equal(set2Snap.currentSet, 2);
+
+    fake.advance(100000);
+    const done = engine.sync();
+    assert.equal(done.state, 'COMPLETED');
+    assert.equal(done.result?.roundsCompleted, 3);
+    assert.equal(done.result?.totalElapsedMs, 160000);
+
+    // Zero rest skips rest blocks entirely
+    const noRest = { mode: 'interval' as const, workSec: 30, restSec: 0, sets: 4 };
+    assert.equal(buildTimeline(noRest).length, 4);
+    assert.equal(estimateTotalDurationSec(noRest), 120);
+  });
+
   it('Cancel transitions cleanly and Reset returns to IDLE', () => {
     const fake = createFakeClock(0);
     const engine = new WorkoutTimerEngine(

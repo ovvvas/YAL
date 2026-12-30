@@ -16,7 +16,8 @@ export interface AppEventMap {
   'exercises:updated': { customCount: number };
   'workout:logged': WorkoutLogEntry;
   'challenge:completed': ChallengeLogEntry;
-  'profile:updated': { type: 'profile' | 'weights' };
+  'profile:updated': { type: 'profile' | 'weights' | 'goals' | 'strength' };
+  'routines:updated': { type: 'routine' | 'schedule' };
 }
 
 type EventHandler<Payload> = (payload: Payload) => void;

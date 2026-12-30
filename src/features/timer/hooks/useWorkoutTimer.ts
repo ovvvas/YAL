@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   playCueBeep,
+  speakBilingualAnnouncement,
+  stopAnnouncements,
   triggerHaptic,
   wakeLockService,
 } from '../../../core/audio/feedbackService';
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
+import { translate, type TranslationKey } from '../../../core/i18n';
+import { localizeDigits } from '../../../core/utils/format';
 import { eventBus } from '../../../core/events/eventBus';
 import {
   WorkoutTimerEngine,
@@ -20,6 +24,8 @@ export interface UseWorkoutTimerOptions {
   leadInSec?: number;
   /** Disable default app audio/haptics handling if a consumer supplies custom handlers. */
   disableDefaultFeedback?: boolean;
+  /** Announce interval phase and set transitions using offline Web Speech synthesis. */
+  voiceAnnouncements?: boolean;
   /** Fired on every audio/haptic transition cue. */
   onCue?: (cue: TimerCueEvent) => void;
   /** Fired when a session completes naturally or via finish(). */
@@ -29,6 +35,7 @@ export interface UseWorkoutTimerOptions {
 export interface UseWorkoutTimerReturn {
   snapshot: TimerSnapshot;
   wakeLockActive: boolean;
+  lastAnnouncement: string | null;
   start: () => TimerSnapshot;
   pause: () => TimerSnapshot;
   resume: () => TimerSnapshot;
@@ -42,10 +49,11 @@ export function useWorkoutTimer(
   config: TimerConfig,
   options: UseWorkoutTimerOptions = {}
 ): UseWorkoutTimerReturn {
-  const { settings } = useAppSettings();
+  const { settings, t } = useAppSettings();
   const {
     leadInSec = settings.countdownLeadInSeconds,
     disableDefaultFeedback = false,
+    voiceAnnouncements = false,
     onCue,
     onComplete,
   } = options;
@@ -53,8 +61,11 @@ export function useWorkoutTimer(
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  const callbacksRef = useRef({ onCue, onComplete, disableDefaultFeedback });
-  callbacksRef.current = { onCue, onComplete, disableDefaultFeedback };
+  const tRef = useRef(t);
+  tRef.current = t;
+
+  const callbacksRef = useRef({ onCue, onComplete, disableDefaultFeedback, voiceAnnouncements });
+  callbacksRef.current = { onCue, onComplete, disableDefaultFeedback, voiceAnnouncements };
 
   const engineRef = useRef<WorkoutTimerEngine | null>(null);
   if (!engineRef.current) {
@@ -65,11 +76,76 @@ export function useWorkoutTimer(
     engineRef.current!.getSnapshot()
   );
   const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [lastAnnouncement, setLastAnnouncement] = useState<string | null>(null);
+
+  const buildAnnouncementPair = useCallback(
+    (cue: TimerCueEvent, snap: TimerSnapshot): { en: string; fa: string } | null => {
+      const pairKey = (key: TranslationKey, paramsEn?: Record<string, string | number>, paramsFa?: Record<string, string | number>) => ({
+        en: translate('en', key, paramsEn),
+        fa: translate('fa', key, paramsFa ?? paramsEn),
+      });
+
+      switch (cue) {
+        case 'countdown-tick': {
+          const sec = Math.max(1, Math.ceil(snap.leadInRemainingMs / 1000));
+          return sec <= 3
+            ? { en: localizeDigits(sec, 'en'), fa: localizeDigits(sec, 'fa') }
+            : pairKey('timer.announce.getReady');
+        }
+        case 'prep-start':
+          return snap.mode === 'custom' && snap.currentBlockLabel
+            ? { en: snap.currentBlockLabel, fa: snap.currentBlockLabel }
+            : pairKey('timer.announce.getReady');
+        case 'work-start':
+          if (snap.mode === 'interval' && snap.totalSets > 1) {
+            return pairKey(
+              'timer.announce.workSet',
+              { current: localizeDigits(snap.currentSet, 'en'), total: localizeDigits(snap.totalSets, 'en') },
+              { current: localizeDigits(snap.currentSet, 'fa'), total: localizeDigits(snap.totalSets, 'fa') }
+            );
+          }
+          if ((snap.mode === 'tabata' || snap.mode === 'emom') && snap.totalRounds > 1) {
+            return pairKey(
+              'timer.announce.workRound',
+              { current: localizeDigits(snap.currentRound, 'en'), total: localizeDigits(snap.totalRounds, 'en') },
+              { current: localizeDigits(snap.currentRound, 'fa'), total: localizeDigits(snap.totalRounds, 'fa') }
+            );
+          }
+          if (snap.mode === 'custom' && snap.currentBlockLabel) {
+            return { en: snap.currentBlockLabel, fa: snap.currentBlockLabel };
+          }
+          return snap.mode === 'stopwatch' || snap.mode === 'countdown' || snap.mode === 'for-time' || snap.mode === 'amrap'
+            ? pairKey('timer.announce.go')
+            : pairKey('timer.announce.work');
+        case 'rest-start':
+          if (snap.currentBlockLabel === 'Set Rest') {
+            return pairKey('timer.announce.setRest');
+          }
+          if (snap.mode === 'interval' && snap.nextBlock && snap.totalSets > 1) {
+            return pairKey(
+              'timer.announce.restNextSet',
+              { next: localizeDigits(snap.nextBlock.set, 'en'), total: localizeDigits(snap.totalSets, 'en') },
+              { next: localizeDigits(snap.nextBlock.set, 'fa'), total: localizeDigits(snap.totalSets, 'fa') }
+            );
+          }
+          return pairKey('timer.announce.rest');
+        case 'complete':
+          return pairKey('timer.announce.complete');
+        default:
+          return null;
+      }
+    },
+    []
+  );
 
   const handleCue = useCallback((cue: TimerCueEvent) => {
-    const { disableDefaultFeedback: muted, onCue: customOnCue } = callbacksRef.current;
+    const {
+      disableDefaultFeedback: muted,
+      voiceAnnouncements: speak,
+      onCue: customOnCue,
+    } = callbacksRef.current;
+    const prefs = settingsRef.current;
     if (!muted) {
-      const prefs = settingsRef.current;
       switch (cue) {
         case 'countdown-tick':
           playCueBeep('tick', prefs);
@@ -100,8 +176,26 @@ export function useWorkoutTimer(
           break;
       }
     }
+
+    const snap = engineRef.current?.getSnapshot();
+    if (snap) {
+      const pair = buildAnnouncementPair(cue, snap);
+      if (pair) {
+        const display =
+          prefs.voiceLanguage === 'fa'
+            ? pair.fa
+            : prefs.voiceLanguage === 'dual'
+              ? `${pair.fa} · ${pair.en}`
+              : pair.en;
+        setLastAnnouncement(display);
+        if (!muted && speak) {
+          speakBilingualAnnouncement(pair, prefs.voiceLanguage, prefs);
+        }
+      }
+    }
+
     customOnCue?.(cue);
-  }, []);
+  }, [buildAnnouncementPair]);
 
   const handleComplete = useCallback((result: TimerSessionResult) => {
     eventBus.emit('timer:completed', result);
@@ -147,9 +241,10 @@ export function useWorkoutTimer(
     };
   }, [isActive, settings.keepScreenAwake]);
 
-  // Release Wake Lock on unmount
+  // Release Wake Lock and cancel active announcements on unmount
   useEffect(() => {
     return () => {
+      stopAnnouncements();
       void wakeLockService.release();
     };
   }, []);
@@ -197,12 +292,14 @@ export function useWorkoutTimer(
   }, [isActive]);
 
   const start = useCallback(() => {
+    setLastAnnouncement(null);
     const snap = engineRef.current!.start();
     setSnapshot(snap);
     return snap;
   }, []);
 
   const pause = useCallback(() => {
+    stopAnnouncements();
     const snap = engineRef.current!.pause();
     setSnapshot(snap);
     return snap;
@@ -215,6 +312,8 @@ export function useWorkoutTimer(
   }, []);
 
   const reset = useCallback(() => {
+    stopAnnouncements();
+    setLastAnnouncement(null);
     const snap = engineRef.current!.reset();
     setSnapshot(snap);
     return snap;
@@ -227,6 +326,8 @@ export function useWorkoutTimer(
   }, []);
 
   const cancel = useCallback(() => {
+    stopAnnouncements();
+    setLastAnnouncement(null);
     const snap = engineRef.current!.cancel();
     setSnapshot(snap);
     return snap;
@@ -241,6 +342,7 @@ export function useWorkoutTimer(
   return {
     snapshot,
     wakeLockActive,
+    lastAnnouncement,
     start,
     pause,
     resume,

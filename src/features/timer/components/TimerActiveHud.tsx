@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Flag,
+  Megaphone,
   Pause,
   Play,
   Plus,
@@ -8,6 +9,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { isSpeechSupported } from '../../../core/audio/feedbackService';
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
 import { cn } from '../../../core/utils/cn';
 import { localizeDigits } from '../../../core/utils/format';
@@ -21,6 +23,9 @@ import {
 interface TimerActiveHudProps {
   snapshot: TimerSnapshot;
   wakeLockActive: boolean;
+  lastAnnouncement?: string | null;
+  voiceEnabled?: boolean;
+  onToggleVoice?: (enabled: boolean) => void;
   onPause: () => void;
   onResume: () => void;
   onSplit: (label?: string) => void;
@@ -31,6 +36,9 @@ interface TimerActiveHudProps {
 export function TimerActiveHud({
   snapshot,
   wakeLockActive,
+  lastAnnouncement,
+  voiceEnabled,
+  onToggleVoice,
   onPause,
   onResume,
   onSplit,
@@ -38,6 +46,7 @@ export function TimerActiveHud({
   onRequestStop,
 }: TimerActiveHudProps) {
   const { settings, t, updateSettings } = useAppSettings();
+  const speechSupported = isSpeechSupported();
 
   const isPaused = snapshot.state === 'PAUSED';
   const isCountdown =
@@ -152,22 +161,54 @@ export function TimerActiveHud({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => void updateSettings({ soundEnabled: !settings.soundEnabled })}
-              aria-label={settings.soundEnabled ? t('timer.hud.soundOn') : t('timer.hud.soundMuted')}
-              className="yal-focus min-h-[40px] px-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              {settings.soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4" />
+            <div className="flex items-center gap-2 shrink-0">
+              {speechSupported && onToggleVoice && (
+                <button
+                  type="button"
+                  onClick={() => onToggleVoice(!voiceEnabled)}
+                  aria-label={voiceEnabled ? t('timer.hud.voiceOn') : t('timer.hud.voiceOff')}
+                  className={cn(
+                    'yal-focus min-h-[40px] px-3 rounded-[10px] border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors',
+                    voiceEnabled && settings.soundEnabled
+                      ? 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[var(--text-muted)]'
+                  )}
+                >
+                  <Megaphone className="w-4 h-4" />
+                  <span className="whitespace-nowrap hidden sm:inline">
+                    {voiceEnabled ? t('timer.hud.voiceOn') : t('timer.hud.voiceOff')}
+                  </span>
+                </button>
               )}
-              <span className="whitespace-nowrap">
-                {settings.soundEnabled ? t('timer.hud.soundOn') : t('timer.hud.soundMuted')}
-              </span>
-            </button>
+
+              <button
+                type="button"
+                onClick={() => void updateSettings({ soundEnabled: !settings.soundEnabled })}
+                aria-label={settings.soundEnabled ? t('timer.hud.soundOn') : t('timer.hud.soundMuted')}
+                className="yal-focus min-h-[40px] px-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {settings.soundEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4" />
+                )}
+                <span className="whitespace-nowrap">
+                  {settings.soundEnabled ? t('timer.hud.soundOn') : t('timer.hud.soundMuted')}
+                </span>
+              </button>
+            </div>
           </div>
+
+          {/* Live accessible announcement readout */}
+          {lastAnnouncement && !isPaused && (
+            <p
+              aria-live="polite"
+              aria-atomic="true"
+              className="text-center text-sm font-semibold text-[var(--text-secondary)]"
+            >
+              {lastAnnouncement}
+            </p>
+          )}
 
           {/* Primary glanceable numeric readout — strictly LTR */}
           <div className="text-center py-3 sm:py-6">

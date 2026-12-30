@@ -9,7 +9,7 @@ import { LibraryView } from './features/library/LibraryView';
 import { ProfileView } from './features/profile/ProfileView';
 import { SettingsView } from './features/settings';
 import { TimerView } from './features/timer/TimerView';
-import { WorkoutsView } from './features/workouts/WorkoutsView';
+import { WorkoutsView, type WorkoutsTab } from './features/workouts/WorkoutsView';
 import { AppShell } from './shared/layout/AppShell';
 import { ErrorBoundary, ToastProvider } from './shared/ui';
 
@@ -36,6 +36,8 @@ function YalApplication() {
   const { settings } = useAppSettings();
   const [route, setRoute] = useState<NavRoute>(() => parseHashRoute());
   const [pendingChallengeId, setPendingChallengeId] = useState<ChallengeId | null>(null);
+  const [pendingWorkoutsTab, setPendingWorkoutsTab] = useState<WorkoutsTab | null>(null);
+  const [pendingRoutineId, setPendingRoutineId] = useState<string | null>(null);
 
   const navigate = useCallback((next: NavRoute) => {
     setRoute(next);
@@ -54,6 +56,21 @@ function YalApplication() {
     [navigate]
   );
 
+  const handleStartRoutine = useCallback(
+    (routineId: string) => {
+      setPendingWorkoutsTab('routines');
+      setPendingRoutineId(routineId);
+      navigate('workouts');
+    },
+    [navigate]
+  );
+
+  const handleOpenSchedule = useCallback(() => {
+    setPendingWorkoutsTab('schedule');
+    setPendingRoutineId(null);
+    navigate('workouts');
+  }, [navigate]);
+
   useEffect(() => {
     const onHashChange = () => {
       setRoute(parseHashRoute());
@@ -66,9 +83,24 @@ function YalApplication() {
     <AppShell activeRoute={route} onNavigate={navigate}>
       <ErrorBoundary language={settings.language} resetKey={route}>
         {route === 'dashboard' && (
-          <DashboardView onNavigate={navigate} onStartChallenge={handleStartChallenge} />
+          <DashboardView
+            onNavigate={navigate}
+            onStartChallenge={handleStartChallenge}
+            onStartRoutine={handleStartRoutine}
+            onOpenSchedule={handleOpenSchedule}
+          />
         )}
-        {route === 'workouts' && <WorkoutsView onNavigate={navigate} />}
+        {route === 'workouts' && (
+          <WorkoutsView
+            onNavigate={navigate}
+            initialTab={pendingWorkoutsTab}
+            initialRoutineId={pendingRoutineId}
+            onConsumedInitial={() => {
+              setPendingWorkoutsTab(null);
+              setPendingRoutineId(null);
+            }}
+          />
+        )}
         {route === 'timer' && <TimerView onNavigate={navigate} />}
         {route === 'library' && <LibraryView />}
         {route === 'challenges' && (

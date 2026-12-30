@@ -1,9 +1,18 @@
 import { eventBus } from '../../core/events/eventBus';
 import { getStorageAdapter } from '../../core/storage/adapters';
-import type { TimerLogEntry, UserProfile, WeightEntry } from './types';
+import { migrateLegacyGoalsFromProfile } from './metricsCalculator';
+import type {
+  StrengthLogEntry,
+  TimerLogEntry,
+  TypedGoal,
+  UserProfile,
+  WeightEntry,
+} from './types';
 
 export const USER_PROFILE_STORAGE_KEY = 'yal:profile';
 export const WEIGHT_LOGS_STORAGE_KEY = 'yal:profile:weights';
+export const TYPED_GOALS_STORAGE_KEY = 'yal:profile:goals';
+export const STRENGTH_LOGS_STORAGE_KEY = 'yal:profile:strength-logs';
 export const TIMER_LOGS_STORAGE_KEY = 'yal:timer:logs';
 
 export function createDefaultProfile(): UserProfile {
@@ -14,6 +23,7 @@ export function createDefaultProfile(): UserProfile {
     targetWeightKg: null,
     age: null,
     gender: 'prefer-not-to-say',
+    activityLevel: 'moderate',
     fitnessGoal: '',
     weeklyGoalMode: 'minutes',
     weeklyGoalMinutes: 150,
@@ -110,6 +120,116 @@ export async function deleteWeightEntry(id: string): Promise<WeightEntry[]> {
   eventBus.emit('profile:updated', { type: 'weights' });
   return next;
 }
+
+/* -------------------------------------------------------------------------- */
+/*                                 Typed Goals                                */
+/* -------------------------------------------------------------------------- */
+
+export async function loadTypedGoals(profileFallback?: UserProfile): Promise<TypedGoal[]> {
+  try {
+    const adapter = await getStorageAdapter();
+    const raw = await adapter.get<unknown>(TYPED_GOALS_STORAGE_KEY);
+    if (Array.isArray(raw)) {
+      return raw.filter(
+        (item): item is TypedGoal =>
+          !!item &&
+          typeof item === 'object' &&
+          typeof (item as TypedGoal).id === 'string' &&
+          typeof (item as TypedGoal).type === 'string' &&
+          typeof (item as TypedGoal).targetValue === 'number'
+      );
+    }
+
+    // First-time seamless migration from legacy UserProfile target fields
+    if (raw === undefined || raw === null) {
+      const profile = profileFallback ?? (await loadUserProfile());
+      const migrated = migrateLegacyGoalsFromProfile(profile);
+      if (migrated.length > 0) {
+        await adapter.set(TYPED_GOALS_STORAGE_KEY, migrated);
+        return migrated;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+export async function upsertTypedGoal(goal: TypedGoal): Promise<TypedGoal[]> {
+  const adapter = await getStorageAdapter();
+  const existingRaw = await adapter.get<unknown>(TYPED_GOALS_STORAGE_KEY);
+  const current = Array.isArray(existingRaw) ? (existingRaw as TypedGoal[]) : [];
+  const now = new Date().toISOString();
+  const nextGoal: TypedGoal = { ...goal, updatedAt: now };
+  const idx = current.findIndex((item) => item.id === goal.id);
+  const next = idx >= 0 ? current.map((item, i) => (i === idx ? nextGoal : item)) : [nextGoal, ...current];
+
+  await adapter.set(TYPED_GOALS_STORAGE_KEY, next);
+  eventBus.emit('profile:updated', { type: 'goals' });
+  return next;
+}
+
+export async function deleteTypedGoal(id: string): Promise<TypedGoal[]> {
+  const adapter = await getStorageAdapter();
+  const existingRaw = await adapter.get<unknown>(TYPED_GOALS_STORAGE_KEY);
+  const current = Array.isArray(existingRaw) ? (existingRaw as TypedGoal[]) : [];
+  const next = current.filter((item) => item.id !== id);
+  await adapter.set(TYPED_GOALS_STORAGE_KEY, next);
+  eventBus.emit('profile:updated', { type: 'goals' });
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                Strength Logs                               */
+/* -------------------------------------------------------------------------- */
+
+export async function loadStrengthLogs(): Promise<StrengthLogEntry[]> {
+  try {
+    const adapter = await getStorageAdapter();
+    const raw = await adapter.get<unknown>(STRENGTH_LOGS_STORAGE_KEY);
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(
+        (item): item is StrengthLogEntry =>
+          !!item &&
+          typeof item === 'object' &&
+          typeof (item as StrengthLogEntry).id === 'string' &&
+          typeof (item as StrengthLogEntry).exerciseId === 'string' &&
+          typeof (item as StrengthLogEntry).weightKg === 'number' &&
+          typeof (item as StrengthLogEntry).reps === 'number' &&
+          typeof (item as StrengthLogEntry).sets === 'number'
+      )
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertStrengthLog(entry: StrengthLogEntry): Promise<StrengthLogEntry[]> {
+  const current = await loadStrengthLogs();
+  const idx = current.findIndex((item) => item.id === entry.id);
+  const next = (
+    idx >= 0 ? current.map((item, i) => (i === idx ? entry : item)) : [...current, entry]
+  ).sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.createdAt.localeCompare(b.createdAt));
+
+  const adapter = await getStorageAdapter();
+  await adapter.set(STRENGTH_LOGS_STORAGE_KEY, next);
+  eventBus.emit('profile:updated', { type: 'strength' });
+  return next;
+}
+
+export async function deleteStrengthLog(id: string): Promise<StrengthLogEntry[]> {
+  const current = await loadStrengthLogs();
+  const next = current.filter((item) => item.id !== id);
+  const adapter = await getStorageAdapter();
+  await adapter.set(STRENGTH_LOGS_STORAGE_KEY, next);
+  eventBus.emit('profile:updated', { type: 'strength' });
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                                 Timer Logs                                 */
+/* -------------------------------------------------------------------------- */
 
 export async function loadTimerLogs(): Promise<TimerLogEntry[]> {
   try {

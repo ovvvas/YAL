@@ -5,6 +5,7 @@ export type TimerMode =
   | 'amrap'
   | 'emom'
   | 'tabata'
+  | 'interval'
   | 'custom';
 
 export type TimerState =
@@ -65,6 +66,13 @@ export interface TabataConfig {
   restBetweenSetsSec: number;
 }
 
+export interface IntervalConfig {
+  mode: 'interval';
+  workSec: number;
+  restSec: number;
+  sets: number;
+}
+
 export interface CustomConfig {
   mode: 'custom';
   name?: string;
@@ -78,6 +86,7 @@ export type TimerConfig =
   | AmrapConfig
   | EmomConfig
   | TabataConfig
+  | IntervalConfig
   | CustomConfig;
 
 export interface TimelineBlock {

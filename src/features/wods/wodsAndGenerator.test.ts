@@ -28,6 +28,37 @@ describe('WOD Library Integrity & Timer Mapping', () => {
     }
   });
 
+  it('has zero duplicate WOD IDs, titles, format/movement signatures, or repeated moves inside a WOD', () => {
+    const ids = new Set<string>();
+    const enTitles = new Set<string>();
+    const faTitles = new Set<string>();
+    const signatures = new Set<string>();
+
+    for (const wod of SEED_WODS) {
+      assert.equal(ids.has(wod.id), false, `Duplicate WOD id "${wod.id}"`);
+      ids.add(wod.id);
+
+      const enKey = wod.title.en.trim().toLowerCase();
+      assert.equal(enTitles.has(enKey), false, `Duplicate WOD EN title "${wod.title.en}"`);
+      enTitles.add(enKey);
+
+      const faKey = wod.title.fa.trim();
+      assert.equal(faTitles.has(faKey), false, `Duplicate WOD FA title "${wod.title.fa}"`);
+      faTitles.add(faKey);
+
+      const moveIds = wod.blocks.map((b) => b.exerciseId);
+      assert.equal(
+        new Set(moveIds).size,
+        moveIds.length,
+        `Repeated movement inside WOD "${wod.id}"`
+      );
+
+      const sig = `${wod.format}:${[...moveIds].sort().join(',')}`;
+      assert.equal(signatures.has(sig), false, `Duplicate WOD format+movements signature "${sig}"`);
+      signatures.add(sig);
+    }
+  });
+
   it('covers all 3 curated library categories (crossfit_verified, community, fun)', () => {
     assert.ok(SEED_WODS.filter((w) => w.category === 'crossfit_verified').length >= 5);
     assert.ok(SEED_WODS.filter((w) => w.category === 'community').length >= 4);

@@ -118,6 +118,37 @@ export function buildTimeline(config: TimerConfig): TimelineBlock[] {
       return blocks;
     }
 
+    case 'interval': {
+      const workMs = clampSec(config.workSec, 1) * 1000;
+      const restMs = Math.max(0, Math.round(config.restSec || 0)) * 1000;
+      const totalSets = clampSec(config.sets, 1);
+
+      for (let set = 1; set <= totalSets; set += 1) {
+        push({
+          type: 'work',
+          label: 'Work',
+          durationMs: workMs,
+          round: 1,
+          totalRounds: 1,
+          set,
+          totalSets,
+        });
+        const isLastSet = set === totalSets;
+        if (!isLastSet && restMs > 0) {
+          push({
+            type: 'rest',
+            label: 'Rest',
+            durationMs: restMs,
+            round: 1,
+            totalRounds: 1,
+            set,
+            totalSets,
+          });
+        }
+      }
+      return blocks;
+    }
+
     case 'custom': {
       const validBlocks = config.blocks.filter(
         (b) => Number.isFinite(b.durationSec) && b.durationSec > 0

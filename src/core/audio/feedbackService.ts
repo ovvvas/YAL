@@ -106,6 +106,119 @@ export function triggerHaptic(kind: HapticKind, prefs: FeedbackPreferences): boo
   }
 }
 
+export function isSpeechSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
+}
+
+export function stopAnnouncements(): void {
+  if (!isSpeechSupported()) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore synthesis cancel errors
+  }
+}
+
+function findPreferredVoice(lang: 'en' | 'fa'): SpeechSynthesisVoice | null {
+  if (!isSpeechSupported() || typeof window.speechSynthesis.getVoices !== 'function') {
+    return null;
+  }
+  try {
+    const voices = window.speechSynthesis.getVoices();
+    const prefix = lang === 'fa' ? 'fa' : 'en';
+    const exact = lang === 'fa' ? 'fa-ir' : 'en-us';
+    return (
+      voices.find((v) => v.lang.toLowerCase() === exact) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) ??
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function createUtterance(
+  text: string,
+  lang: 'en' | 'fa',
+  prefs: FeedbackPreferences
+): SpeechSynthesisUtterance {
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = lang === 'fa' ? 'fa-IR' : 'en-US';
+  const voice = findPreferredVoice(lang);
+  if (voice) utterance.voice = voice;
+  utterance.volume = Math.max(0.1, Math.min(1, prefs.beepVolume / 100));
+  utterance.rate = 1.02;
+  return utterance;
+}
+
+export function speakAnnouncement(
+  text: string,
+  lang: 'en' | 'fa',
+  prefs: FeedbackPreferences
+): boolean {
+  if (!prefs.soundEnabled || prefs.beepVolume <= 0 || !isSpeechSupported()) return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  try {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(createUtterance(trimmed, lang, prefs));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function speakBilingualAnnouncement(
+  text: { en: string; fa: string },
+  voiceLang: 'fa' | 'en' | 'dual',
+  prefs: FeedbackPreferences
+): boolean {
+  if (!prefs.soundEnabled || prefs.beepVolume <= 0 || !isSpeechSupported()) return false;
+  const faText = text.fa.trim();
+  const enText = text.en.trim();
+  try {
+    window.speechSynthesis.cancel();
+    if (voiceLang === 'fa') {
+      if (!faText) return false;
+      window.speechSynthesis.speak(createUtterance(faText, 'fa', prefs));
+      return true;
+    }
+    if (voiceLang === 'en') {
+      if (!enText) return false;
+      window.speechSynthesis.speak(createUtterance(enText, 'en', prefs));
+      return true;
+    }
+    // Dual / Both: announce Persian followed cleanly by English
+    let spoke = false;
+    if (faText) {
+      window.speechSynthesis.speak(createUtterance(faText, 'fa', prefs));
+      spoke = true;
+    }
+    if (enText) {
+      window.speechSynthesis.speak(createUtterance(enText, 'en', prefs));
+      spoke = true;
+    }
+    return spoke;
+  } catch {
+    return false;
+  }
+}
+
+export function speakExerciseAnnouncement(
+  name: { en: string; fa: string },
+  voiceLang: 'fa' | 'en' | 'dual',
+  prefs: FeedbackPreferences,
+  extra?: { en?: string; fa?: string }
+): boolean {
+  const en = extra?.en ? `${name.en}. ${extra.en}` : name.en;
+  const fa = extra?.fa ? `${name.fa}. ${extra.fa}` : name.fa;
+  return speakBilingualAnnouncement({ en, fa }, voiceLang, prefs);
+}
+
 /* Screen Wake Lock helper */
 interface WakeLockSentinelLike {
   released: boolean;

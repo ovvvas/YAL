@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   playCueBeep,
+  speakExerciseAnnouncement,
   triggerHaptic,
   wakeLockService,
 } from '../../../core/audio/feedbackService';
@@ -30,6 +31,8 @@ import {
   buildMikeTysonSteps,
   buildPersianPushUpSteps,
   buildWaveAfterWaveSteps,
+  isPlankExercise,
+  isPushUpExercise,
   type MikeTysonTier,
   type ProgressionStep,
   type ProgressionSummary,
@@ -48,7 +51,7 @@ const DEFAULT_HAFT_KHAN_EXERCISES = [
   'bw-reverse-lunge',
   'bw-mountain-climber',
   'bw-glute-bridge',
-  'bw-jumping-jack',
+  'bw-plank',
 ];
 
 export interface StepChallengeRunnerProps {
@@ -122,6 +125,15 @@ export function StepChallengeRunner({
     return map;
   }, [exercises]);
 
+  const pushUpExercises = useMemo(
+    () => exercises.filter(isPushUpExercise),
+    [exercises]
+  );
+  const plankExercises = useMemo(
+    () => exercises.filter(isPlankExercise),
+    [exercises]
+  );
+
   const getExerciseName = useCallback(
     (id: string) => exerciseMap.get(id)?.name[settings.language] ?? id,
     [exerciseMap, settings.language]
@@ -164,6 +176,16 @@ export function StepChallengeRunner({
     [challengeId, onLogged, showToast, t]
   );
 
+  const announceStep = useCallback(
+    (step: ProgressionStep | null) => {
+      if (!step || step.exerciseIds.length === 0) return;
+      const primary = exerciseMap.get(step.exerciseIds[0]);
+      if (!primary) return;
+      speakExerciseAnnouncement(primary.name, settingsRef.current.voiceLanguage, settingsRef.current);
+    },
+    [exerciseMap]
+  );
+
   const advanceCoreStep = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -174,9 +196,11 @@ export function StepChallengeRunner({
     if (engine.state === 'COMPLETED') {
       void persistSummary(engine.getSummary());
     } else {
-      setCurrentStep(engine.getCurrentStep());
+      const nextStep = engine.getCurrentStep();
+      setCurrentStep(nextStep);
+      announceStep(nextStep);
     }
-  }, [persistSummary]);
+  }, [announceStep, persistSummary]);
 
   const countdownConfig = useMemo<CountdownConfig>(
     () => ({ mode: 'countdown', durationSec: Math.max(1, subTimerSec) }),
@@ -276,6 +300,7 @@ export function StepChallengeRunner({
     setPhase('active');
     playCueBeep('go', settings);
     triggerHaptic('medium', settings);
+    announceStep(engine.getCurrentStep());
     if (settings.keepScreenAwake) {
       void wakeLockService.acquire();
     }
@@ -634,21 +659,26 @@ export function StepChallengeRunner({
           )}
 
           {challengeId === 'persian-push-up' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <ExerciseSelectField
-                id="pp-push"
-                label={t('challenge.persian.pushUpMove')}
-                value={primaryEx}
-                exercises={exercises}
-                onChange={setPrimaryEx}
-              />
-              <ExerciseSelectField
-                id="pp-plank"
-                label={t('challenge.persian.plankMove')}
-                value={secondaryEx}
-                exercises={exercises}
-                onChange={setSecondaryEx}
-              />
+            <div className="space-y-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                {t('challenge.iranian.strictBadge')}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <ExerciseSelectField
+                  id="pp-push"
+                  label={`${t('challenge.persian.pushUpMove')} (${t('challenge.iranian.pushupOnlyHint')})`}
+                  value={pushUpExercises.some((e) => e.id === primaryEx) ? primaryEx : 'bw-push-up'}
+                  exercises={pushUpExercises}
+                  onChange={setPrimaryEx}
+                />
+                <ExerciseSelectField
+                  id="pp-plank"
+                  label={`${t('challenge.persian.plankMove')} (${t('challenge.iranian.plankOnlyHint')})`}
+                  value={plankExercises.some((e) => e.id === secondaryEx) ? secondaryEx : 'bw-plank'}
+                  exercises={plankExercises}
+                  onChange={setSecondaryEx}
+                />
+              </div>
             </div>
           )}
 

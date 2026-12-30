@@ -34,9 +34,15 @@ describe('Equipment & Exercise Library Integrity', () => {
     assert.ok(bw.length >= 15, `Expected >=15 bodyweight exercises, found ${bw.length}`);
   });
 
-  it('keeps exercise IDs unique across the seed catalog', () => {
+  it('keeps exercise IDs, English names, and Persian names unique across the seed catalog', () => {
     const ids = new Set(SEED_EXERCISES.map((e) => e.id));
-    assert.equal(ids.size, SEED_EXERCISES.length);
+    assert.equal(ids.size, SEED_EXERCISES.length, 'Duplicate exercise ID detected');
+
+    const enNames = new Set(SEED_EXERCISES.map((e) => normalizeSearchText(e.name.en)));
+    assert.equal(enNames.size, SEED_EXERCISES.length, 'Duplicate English exercise name detected');
+
+    const faNames = new Set(SEED_EXERCISES.map((e) => normalizeSearchText(e.name.fa)));
+    assert.equal(faNames.size, SEED_EXERCISES.length, 'Duplicate Persian exercise name detected');
   });
 });
 

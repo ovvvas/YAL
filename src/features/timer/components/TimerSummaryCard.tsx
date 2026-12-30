@@ -30,7 +30,7 @@ export function TimerSummaryCard({
     const lines = [
       `${t('brand.name')} — ${t(`timer.mode.${result.mode}`)}`,
       `${t('timer.summary.totalTime')}: ${totalFormatted}`,
-      `${t('timer.summary.rounds')}: ${localizeDigits(result.roundsCompleted, settings.numeralStyle)}`,
+      `${t(result.mode === 'interval' ? 'timer.summary.sets' : 'timer.summary.rounds')}: ${localizeDigits(result.roundsCompleted, settings.numeralStyle)}`,
       ...result.splits.map(
         (s) =>
           `${s.label ?? `#${s.index}`}: ${formatSplitMs(s.timestampMs, settings.numeralStyle)} (+${formatSplitMs(s.deltaMs, settings.numeralStyle)})`
@@ -82,7 +82,9 @@ export function TimerSummaryCard({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-[var(--text-muted)]">{t('timer.summary.rounds')}</dt>
+            <dt className="text-xs text-[var(--text-muted)]">
+              {t(result.mode === 'interval' ? 'timer.summary.sets' : 'timer.summary.rounds')}
+            </dt>
             <dd className="mt-1 font-num font-semibold text-[var(--text-primary)]">
               {localizeDigits(result.roundsCompleted, settings.numeralStyle)}
             </dd>

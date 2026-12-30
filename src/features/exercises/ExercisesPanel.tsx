@@ -337,8 +337,8 @@ export function ExercisesPanel({
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--text-muted)] leading-relaxed">
-                      {t(`exercise.cat.${ex.category}`)} · {t(`exercise.diff.${ex.difficulty}`)} ·{' '}
-                      {muscleLabel} · {eqLabel}
+                      {t(`exercise.cat.${ex.category}`)} ·{' '}
+                      {t(`exercise.diff.${ex.difficulty}`)} · {muscleLabel} · {eqLabel}
                     </p>
                   </div>
 

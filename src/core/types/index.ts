@@ -1,4 +1,5 @@
 export type LanguageCode = 'fa' | 'en';
+export type VoiceLanguage = 'fa' | 'en' | 'dual';
 export type NumeralStyle = 'fa' | 'en';
 export type ThemeMode = 'system' | 'light' | 'dark' | 'amoled';
 export type ResolvedTheme = 'light' | 'dark' | 'amoled';
@@ -23,6 +24,7 @@ export interface AppSettings {
   fontScale: FontScale;
   keepScreenAwake: boolean;
   soundEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
   beepVolume: number;
   hapticsEnabled: boolean;
   countdownLeadInSeconds: number;
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontScale: 'md',
   keepScreenAwake: true,
   soundEnabled: true,
+  voiceLanguage: 'en',
   beepVolume: 80,
   hapticsEnabled: true,
   countdownLeadInSeconds: 3,

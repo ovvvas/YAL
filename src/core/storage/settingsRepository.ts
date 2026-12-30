@@ -9,6 +9,7 @@ import {
   type NumeralStyle,
   type ThemeMode,
   type UnitSystem,
+  type VoiceLanguage,
 } from '../types';
 import { getStorageAdapter } from './adapters';
 
@@ -26,6 +27,9 @@ function isFontScale(v: unknown): v is FontScale {
 }
 function isUnitSystem(v: unknown): v is UnitSystem {
   return v === 'metric' || v === 'imperial';
+}
+function isVoiceLanguage(v: unknown): v is VoiceLanguage {
+  return v === 'fa' || v === 'en' || v === 'dual';
 }
 
 export function migrateAndNormalizeSettings(raw: unknown): AppSettings {
@@ -63,6 +67,11 @@ export function migrateAndNormalizeSettings(raw: unknown): AppSettings {
         : DEFAULT_SETTINGS.keepScreenAwake,
     soundEnabled:
       typeof input.soundEnabled === 'boolean' ? input.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    voiceLanguage: isVoiceLanguage(input.voiceLanguage)
+      ? input.voiceLanguage
+      : isLanguage(input.language)
+        ? input.language
+        : DEFAULT_SETTINGS.voiceLanguage,
     beepVolume: volume,
     hapticsEnabled:
       typeof input.hapticsEnabled === 'boolean'

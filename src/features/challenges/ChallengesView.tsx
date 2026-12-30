@@ -21,6 +21,7 @@ import type { Exercise } from '../exercises/types';
 import { formatClockMs } from '../timer/engine/formatClock';
 import { DeckOfPainRunner } from './components/DeckOfPainRunner';
 import { GreasingGrooveRunner } from './components/GreasingGrooveRunner';
+import { IranianPushupChallenge } from './components/IranianPushupChallenge';
 import { StepChallengeRunner } from './components/StepChallengeRunner';
 import { loadChallengeLogs } from './storage/challengeRepository';
 import type { ChallengeId, ChallengeLogEntry } from './types';
@@ -93,6 +94,16 @@ export function ChallengesView({ initialChallengeId = null, onConsumedInitial }:
   if (selectedId === 'greasing-groove') {
     return (
       <GreasingGrooveRunner
+        exercises={exercises}
+        onBack={() => setSelectedId(null)}
+        onLogged={() => void refreshData()}
+      />
+    );
+  }
+
+  if (selectedId === 'persian-push-up') {
+    return (
+      <IranianPushupChallenge
         exercises={exercises}
         onBack={() => setSelectedId(null)}
         onLogged={() => void refreshData()}

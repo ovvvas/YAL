@@ -7,6 +7,7 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
+import { isSpeechSupported } from '../../../core/audio/feedbackService';
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
 import { cn } from '../../../core/utils/cn';
 import { localizeDigits } from '../../../core/utils/format';
@@ -38,16 +39,37 @@ import { NumberStepper } from './NumberStepper';
 const COUNTDOWN_PRESETS_SEC = [60, 180, 300, 600, 900, 1200, 1800];
 const AMRAP_PRESETS_SEC = [300, 600, 720, 900, 1200, 1800];
 const EMOM_INTERVAL_PRESETS = [60, 90, 120, 180];
+const INTERVAL_RATIO_PRESETS = [
+  { workSec: 30, restSec: 15 },
+  { workSec: 40, restSec: 20 },
+  { workSec: 45, restSec: 15 },
+  { workSec: 60, restSec: 30 },
+];
 
 interface TimerConfigPanelProps {
   config: TimerConfig;
+  leadInEnabled: boolean;
+  leadInSec: number;
+  voiceEnabled: boolean;
+  onToggleLeadIn: (enabled: boolean) => void;
+  onToggleVoice: (enabled: boolean) => void;
   onChange: (next: TimerConfig) => void;
   onStart: () => void;
 }
 
-export function TimerConfigPanel({ config, onChange, onStart }: TimerConfigPanelProps) {
+export function TimerConfigPanel({
+  config,
+  leadInEnabled,
+  leadInSec,
+  voiceEnabled,
+  onToggleLeadIn,
+  onToggleVoice,
+  onChange,
+  onStart,
+}: TimerConfigPanelProps) {
   const { settings, t } = useAppSettings();
   const { showToast } = useToast();
+  const speechSupported = isSpeechSupported();
 
   const [savedPresets, setSavedPresets] = useState<CustomTimerPreset[]>([]);
   const [presetName, setPresetName] = useState('');
@@ -448,6 +470,88 @@ export function TimerConfigPanel({ config, onChange, onStart }: TimerConfigPanel
         </div>
       )}
 
+      {/* Customizable Interval config */}
+      {config.mode === 'interval' && (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-[var(--text-muted)]">
+              {t('timer.field.presets')}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {INTERVAL_RATIO_PRESETS.map((preset) => {
+                const active =
+                  config.workSec === preset.workSec && config.restSec === preset.restSec;
+                return (
+                  <button
+                    key={`${preset.workSec}-${preset.restSec}`}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...config,
+                        workSec: preset.workSec,
+                        restSec: preset.restSec,
+                      })
+                    }
+                    className={cn(
+                      'yal-focus min-h-[40px] px-3.5 rounded-[10px] border text-sm font-semibold font-num transition-colors cursor-pointer',
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-transparent'
+                        : 'bg-[var(--bg-surface-muted)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                    )}
+                    dir="ltr"
+                  >
+                    {localizeDigits(preset.workSec, settings.numeralStyle)}/
+                    {localizeDigits(preset.restSec, settings.numeralStyle)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <NumberStepper
+              label={t('timer.field.workSec')}
+              value={config.workSec}
+              min={5}
+              max={600}
+              step={5}
+              unit={t('timer.field.unitSec')}
+              onChange={(workSec) => onChange({ ...config, workSec })}
+            />
+            <NumberStepper
+              label={t('timer.field.restSec')}
+              value={config.restSec}
+              min={0}
+              max={600}
+              step={5}
+              unit={t('timer.field.unitSec')}
+              onChange={(restSec) => onChange({ ...config, restSec })}
+            />
+            <NumberStepper
+              label={t('timer.field.sets')}
+              value={config.sets}
+              min={1}
+              max={60}
+              onChange={(sets) => onChange({ ...config, sets })}
+            />
+          </div>
+
+          <p className="text-xs text-[var(--text-muted)]">
+            {config.restSec > 0 && config.sets > 1
+              ? t('timer.interval.preview', {
+                  sets: localizeDigits(config.sets, settings.numeralStyle),
+                  work: localizeDigits(config.workSec, settings.numeralStyle),
+                  rests: localizeDigits(config.sets - 1, settings.numeralStyle),
+                  rest: localizeDigits(config.restSec, settings.numeralStyle),
+                })
+              : t('timer.interval.previewNoRest', {
+                  sets: localizeDigits(config.sets, settings.numeralStyle),
+                  work: localizeDigits(config.workSec, settings.numeralStyle),
+                })}
+          </p>
+        </div>
+      )}
+
       {/* Custom interval builder */}
       {config.mode === 'custom' && (
         <div className="space-y-5">
@@ -634,16 +738,47 @@ export function TimerConfigPanel({ config, onChange, onStart }: TimerConfigPanel
         </div>
       )}
 
-      {/* Primary start bar */}
-      <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <p className="text-xs text-[var(--text-muted)]">
-          {t('timer.field.leadIn')}:{' '}
-          <span className="font-num font-semibold text-[var(--text-primary)]">
-            {localizeDigits(settings.countdownLeadInSeconds, settings.numeralStyle)}{' '}
-            {t('common.secondsShort')}
-          </span>
-        </p>
+      {/* Lead-in & voice announcement controls */}
+      <div className="pt-3 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--bg-surface-muted)] px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              {t('timer.field.leadIn')}
+            </p>
+            <p className="text-xs text-[var(--text-muted)]">
+              {leadInEnabled
+                ? `${localizeDigits(leadInSec, settings.numeralStyle)} ${t('common.secondsShort')}`
+                : t('timer.field.leadInInstant')}
+            </p>
+          </div>
+          <Toggle
+            checked={leadInEnabled}
+            ariaLabel={t('timer.field.leadIn')}
+            onChange={onToggleLeadIn}
+          />
+        </div>
 
+        {speechSupported && (
+          <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[var(--bg-surface-muted)] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                {t('timer.field.voiceAnnouncements')}
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {voiceEnabled ? t('timer.hud.voiceOn') : t('timer.hud.voiceOff')}
+              </p>
+            </div>
+            <Toggle
+              checked={voiceEnabled}
+              ariaLabel={t('timer.field.voiceAnnouncements')}
+              onChange={onToggleVoice}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Primary start bar */}
+      <div className="pt-1 flex justify-end">
         <Button
           variant="primary"
           size="lg"

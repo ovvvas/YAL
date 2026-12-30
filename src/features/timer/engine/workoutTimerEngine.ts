@@ -334,6 +334,8 @@ export class WorkoutTimerEngine {
       rounds = this.config.rounds;
     } else if (this.config.mode === 'tabata') {
       rounds = this.config.rounds * this.config.sets;
+    } else if (this.config.mode === 'interval') {
+      rounds = this.config.sets;
     } else if (this.config.mode === 'custom') {
       rounds = this.timeline.filter((b) => b.type === 'work').length;
     }

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist dev-dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/features/timer/engine/workoutTimerEngine.test.ts src/features/exercises/exerciseService.test.ts src/features/wods/wodsAndGenerator.test.ts src/features/challenges/engines/challenges.test.ts src/features/profile/analytics.test.ts src/features/sync/backupService.test.ts"
+    "test": "tsx --test src/features/timer/engine/workoutTimerEngine.test.ts src/features/exercises/exerciseService.test.ts src/features/wods/wodsAndGenerator.test.ts src/features/challenges/engines/challenges.test.ts src/features/challenges/engines/iranianPushupChallenge.test.ts src/features/profile/analytics.test.ts src/features/profile/metricsCalculator.test.ts src/features/routines/routineUtils.test.ts src/features/sync/backupService.test.ts"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^6.0.1",
