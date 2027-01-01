@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
 import { Button, Modal, SegmentedControl } from '../../../shared/ui';
+import { isDynamicExercise, isIsometricExercise } from '../../exercises/exerciseService';
 import { MUSCLE_GROUPS, type Exercise, type MuscleGroup } from '../../exercises/types';
 import type { ExerciseEntry } from '../types';
 
@@ -36,16 +37,37 @@ export function ExerciseConfigModal({
   const [supersetGroupId, setSupersetGroupId] = useState('');
   const [notes, setNotes] = useState('');
 
+  const dynamicExercises = useMemo(
+    () => exercises.filter(isDynamicExercise),
+    [exercises]
+  );
+
+  const isometricExercises = useMemo(
+    () => exercises.filter(isIsometricExercise),
+    [exercises]
+  );
+
   useEffect(() => {
     if (!open) return;
     setSearch('');
     if (initialEntry) {
-      const existsInLib = exercises.some((e) => e.id === initialEntry.exerciseId);
+      const libEx = exercises.find((e) => e.id === initialEntry.exerciseId);
+      const existsInLib = Boolean(libEx);
       setSourceMode(existsInLib ? 'library' : 'custom');
-      setSelectedExId(existsInLib ? initialEntry.exerciseId : (exercises[0]?.id ?? ''));
+      const resolvedMode: 'reps' | 'time' = libEx
+        ? isIsometricExercise(libEx)
+          ? 'time'
+          : 'reps'
+        : initialEntry.durationSec && !initialEntry.reps
+          ? 'time'
+          : 'reps';
+      setTrackingMode(resolvedMode);
+      const pool = resolvedMode === 'time' ? isometricExercises : dynamicExercises;
+      setSelectedExId(
+        existsInLib ? initialEntry.exerciseId : (pool[0]?.id ?? exercises[0]?.id ?? '')
+      );
       setCustomName(existsInLib ? '' : initialEntry.name);
       setCustomMuscle(initialEntry.muscleGroups?.[0] ?? 'full-body');
-      setTrackingMode(initialEntry.durationSec && !initialEntry.reps ? 'time' : 'reps');
       setSets(String(initialEntry.sets || 3));
       setReps(String(initialEntry.reps ?? 10));
       setDurationSec(String(initialEntry.durationSec ?? 45));
@@ -56,10 +78,10 @@ export function ExerciseConfigModal({
       setNotes(initialEntry.notes ?? '');
     } else {
       setSourceMode('library');
-      setSelectedExId(exercises[0]?.id ?? '');
+      setTrackingMode('reps');
+      setSelectedExId(dynamicExercises[0]?.id ?? exercises[0]?.id ?? '');
       setCustomName('');
       setCustomMuscle('full-body');
-      setTrackingMode('reps');
       setSets('3');
       setReps('10');
       setDurationSec('45');
@@ -69,12 +91,17 @@ export function ExerciseConfigModal({
       setSupersetGroupId('');
       setNotes('');
     }
-  }, [open, initialEntry, exercises]);
+  }, [open, initialEntry, exercises, dynamicExercises, isometricExercises]);
+
+  const unitMatchedExercises = useMemo(
+    () => (trackingMode === 'time' ? isometricExercises : dynamicExercises),
+    [trackingMode, isometricExercises, dynamicExercises]
+  );
 
   const filteredExercises = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return exercises.slice(0, 80);
-    return exercises
+    if (!q) return unitMatchedExercises.slice(0, 80);
+    return unitMatchedExercises
       .filter(
         (e) =>
           e.name.en.toLowerCase().includes(q) ||
@@ -82,7 +109,17 @@ export function ExerciseConfigModal({
           e.primaryMuscles.some((m) => m.includes(q))
       )
       .slice(0, 80);
-  }, [exercises, search]);
+  }, [unitMatchedExercises, search]);
+
+  const handleTrackingModeChange = (nextMode: 'reps' | 'time') => {
+    setTrackingMode(nextMode);
+    if (sourceMode === 'library') {
+      const pool = nextMode === 'time' ? isometricExercises : dynamicExercises;
+      if (pool.length > 0 && !pool.some((e) => e.id === selectedExId)) {
+        setSelectedExId(pool[0].id);
+      }
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,7 +130,11 @@ export function ExerciseConfigModal({
       rpe.trim() && Number(rpe) >= 1 && Number(rpe) <= 10 ? Number(rpe) : undefined;
 
     if (sourceMode === 'library') {
-      const ex = exercises.find((item) => item.id === selectedExId) ?? exercises[0];
+      const ex =
+        unitMatchedExercises.find((item) => item.id === selectedExId) ??
+        unitMatchedExercises[0] ??
+        exercises.find((item) => item.id === selectedExId) ??
+        exercises[0];
       if (!ex) return;
       onSave({
         id: initialEntry?.id ?? `entry-${Date.now()}`,
@@ -213,7 +254,7 @@ export function ExerciseConfigModal({
           ariaLabel={t('routines.trackingType')}
           value={trackingMode}
           fullWidth
-          onChange={setTrackingMode}
+          onChange={handleTrackingModeChange}
           options={[
             { value: 'reps', label: t('routines.modeReps') },
             { value: 'time', label: t('routines.modeTime') },

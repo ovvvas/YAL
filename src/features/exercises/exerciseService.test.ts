@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CORE_EQUIPMENT } from '../equipment/catalog';
 import {
+  getExerciseCountingUnit,
+  isDynamicExercise,
   isExerciseAvailable,
+  isIsometricExercise,
   normalizeSearchText,
   queryExercisesFromList,
 } from './exerciseService';
@@ -117,5 +120,52 @@ describe('Bilingual Search & Filtering', () => {
     });
     assert.ok(glutesWithKb.some((ex) => ex.id === 'kb-swing'));
     assert.ok(glutesWithKb.every((ex) => ex.equipmentRequired.includes('kettlebell')));
+  });
+
+  it('classifies isometric holds as seconds and dynamic movements as reps', () => {
+    const byId = new Map(SEED_EXERCISES.map((ex) => [ex.id, ex]));
+
+    const isometricIds = [
+      'bw-plank',
+      'bw-high-plank',
+      'bw-side-plank',
+      'bw-reverse-plank',
+      'bw-long-lever-plank',
+      'bw-wall-sit',
+      'bw-wall-push',
+      'bw-hollow-hold',
+      'bw-superman-hold',
+      'bw-handstand-hold',
+      'pb-dead-hang',
+      'par-l-sit',
+    ];
+    for (const id of isometricIds) {
+      const ex = byId.get(id);
+      assert.ok(ex, `Missing isometric exercise ${id}`);
+      assert.equal(isIsometricExercise(ex), true, `${id} must be isometric`);
+      assert.equal(isDynamicExercise(ex), false, `${id} must not be dynamic`);
+      assert.equal(getExerciseCountingUnit(ex), 'seconds', `${id} must use seconds`);
+    }
+
+    const dynamicIds = [
+      'bw-push-up',
+      'bw-sit-up',
+      'bw-jumping-jack',
+      'bw-air-squat',
+      'bw-burpee',
+      'bw-high-knees',
+      'bw-butt-kicks',
+      'bw-plank-jacks',
+      'bw-up-down-plank',
+      'bw-spiderman-plank',
+      'bw-plank-shoulder-tap',
+    ];
+    for (const id of dynamicIds) {
+      const ex = byId.get(id);
+      assert.ok(ex, `Missing dynamic exercise ${id}`);
+      assert.equal(isDynamicExercise(ex), true, `${id} must be dynamic`);
+      assert.equal(isIsometricExercise(ex), false, `${id} must not be isometric`);
+      assert.equal(getExerciseCountingUnit(ex), 'reps', `${id} must use reps`);
+    }
   });
 });

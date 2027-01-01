@@ -6,6 +6,7 @@ import type {
   ChallengeRunState,
   ChallengeSummary,
   DeckOfPainConfig,
+  DeckOfPainDifficulty,
   PlayingCard,
   TenCardSplit,
 } from '../types';
@@ -27,11 +28,48 @@ const RANKS: readonly Exclude<CardRank, 'JOKER'>[] = [
   'A',
 ];
 
-export function getRepsForRank(rank: CardRank, jokerReps = 30): number {
+export const DECK_OF_PAIN_DIFFICULTIES: readonly DeckOfPainDifficulty[] = [
+  'beginner',
+  'standard',
+  'advanced',
+  'pahlavan',
+] as const;
+
+export const DECK_OF_PAIN_RANK_RULES: Record<
+  DeckOfPainDifficulty,
+  { J: number; Q: number; K: number; A: number }
+> = {
+  beginner: { J: 10, Q: 10, K: 10, A: 11 },
+  standard: { J: 11, Q: 11, K: 11, A: 12 },
+  advanced: { J: 11, Q: 12, K: 13, A: 15 },
+  pahlavan: { J: 12, Q: 14, K: 16, A: 20 },
+};
+
+export function getRepsForRank(
+  rank: CardRank,
+  jokerReps = 30,
+  difficulty: DeckOfPainDifficulty = 'standard'
+): number {
   if (rank === 'JOKER') return Math.max(1, Math.min(500, Math.round(jokerReps)));
-  if (rank === 'A') return 12;
-  if (rank === 'J' || rank === 'Q' || rank === 'K') return 11;
+  const rules = DECK_OF_PAIN_RANK_RULES[difficulty] ?? DECK_OF_PAIN_RANK_RULES.standard;
+  if (rank === 'A') return rules.A;
+  if (rank === 'K') return rules.K;
+  if (rank === 'Q') return rules.Q;
+  if (rank === 'J') return rules.J;
   return Number(rank);
+}
+
+/**
+ * Converts a playing card rank to isometric hold duration in seconds
+ * scaled by difficulty (face-card value × 5s, e.g., Standard A→60s, Pahlavan A→100s).
+ */
+export function getSecondsForRank(
+  rank: CardRank,
+  jokerSec = 45,
+  difficulty: DeckOfPainDifficulty = 'standard'
+): number {
+  if (rank === 'JOKER') return Math.max(1, Math.min(500, Math.round(jokerSec)));
+  return getRepsForRank(rank, jokerSec, difficulty) * 5;
 }
 
 /**
@@ -62,15 +100,20 @@ export function shuffleFisherYates<T>(items: readonly T[], rng: () => number = d
 
 export function buildDeck(config: DeckOfPainConfig, rng?: () => number): PlayingCard[] {
   const deck: PlayingCard[] = [];
+  const difficulty: DeckOfPainDifficulty = config.difficulty ?? 'standard';
   for (const suit of SUITS) {
     const exerciseId = config.suitExercises[suit];
+    const suitUnit = config.suitUnits?.[suit] === 'seconds' ? 'seconds' : 'reps';
     for (const rank of RANKS) {
       deck.push({
         id: `${suit}-${rank}`,
         suit,
         rank,
-        reps: getRepsForRank(rank, config.jokerReps),
-        unit: 'reps',
+        reps:
+          suitUnit === 'seconds'
+            ? getSecondsForRank(rank, config.jokerReps, difficulty)
+            : getRepsForRank(rank, config.jokerReps, difficulty),
+        unit: suitUnit,
         exerciseId,
       });
     }
@@ -315,6 +358,7 @@ export class DeckOfPainEngine
       avgTimePerRepMs,
       tenCardSplits,
       metrics: {
+        difficulty: this.config.difficulty ?? 'standard',
         avgCardSec: Math.round(avgTimePerCardMs / 100) / 10,
         avgRepSec: Math.round(avgTimePerRepMs / 100) / 10,
         cardsCompleted: this.records.length,

@@ -110,6 +110,10 @@ export function CustomExerciseModal({
       equipmentRequired,
       trackingType,
       isCustom: true,
+      tags:
+        trackingType === 'time'
+          ? Array.from(new Set([...(editing?.tags ?? []).filter((tag) => tag !== 'dynamic'), 'isometric']))
+          : (editing?.tags ?? []).filter((tag) => tag !== 'isometric'),
     };
 
     await onSave(exercise);

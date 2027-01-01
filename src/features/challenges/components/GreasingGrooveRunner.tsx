@@ -4,6 +4,7 @@ import { triggerHaptic } from '../../../core/audio/feedbackService';
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
 import { localizeDigits } from '../../../core/utils/format';
 import { Button, Card, CardDivider, useToast } from '../../../shared/ui';
+import { isIsometricExercise } from '../../exercises/exerciseService';
 import type { Exercise } from '../../exercises/types';
 import {
   appendChallengeLog,
@@ -41,6 +42,14 @@ export function GreasingGrooveRunner({
   const getExerciseName = useCallback(
     (id: string) => exerciseMap.get(id)?.name[settings.language] ?? id,
     [exerciseMap, settings.language]
+  );
+
+  const isTargetIsometric = useCallback(
+    (id: string) => {
+      const ex = exerciseMap.get(id);
+      return Boolean(ex && isIsometricExercise(ex));
+    },
+    [exerciseMap]
   );
 
   useEffect(() => {
@@ -100,6 +109,7 @@ export function GreasingGrooveRunner({
 
   const handleAddTarget = () => {
     if (session.targets.some((x) => x.exerciseId === newExerciseId)) return;
+    const isIso = isTargetIsometric(newExerciseId);
     const next: GtgDailySession = {
       ...session,
       targets: [
@@ -107,7 +117,7 @@ export function GreasingGrooveRunner({
         {
           exerciseId: newExerciseId,
           targetSets: 10,
-          repsPerSet: 10,
+          repsPerSet: isIso ? 30 : 10,
           completedSets: 0,
           lastLoggedAt: null,
         },
@@ -129,7 +139,11 @@ export function GreasingGrooveRunner({
   const totalCompletedSets = session.targets.reduce((sum, x) => sum + x.completedSets, 0);
   const totalTargetSets = session.targets.reduce((sum, x) => sum + x.targetSets, 0);
   const totalVolumeReps = session.targets.reduce(
-    (sum, x) => sum + x.completedSets * x.repsPerSet,
+    (sum, x) => sum + (isTargetIsometric(x.exerciseId) ? 0 : x.completedSets * x.repsPerSet),
+    0
+  );
+  const totalHoldSeconds = session.targets.reduce(
+    (sum, x) => sum + (isTargetIsometric(x.exerciseId) ? x.completedSets * x.repsPerSet : 0),
     0
   );
 
@@ -147,10 +161,13 @@ export function GreasingGrooveRunner({
       splits: session.targets.map((tgt) => ({
         label: getExerciseName(tgt.exerciseId),
         durationMs: 0,
-        reps: tgt.completedSets * tgt.repsPerSet,
+        reps: isTargetIsometric(tgt.exerciseId) ? 0 : tgt.completedSets * tgt.repsPerSet,
         timestampMs: 0,
       })),
-      metrics: { dateKey: session.dateKey },
+      metrics: {
+        dateKey: session.dateKey,
+        ...(totalHoldSeconds > 0 ? { totalHoldSeconds } : {}),
+      },
     });
     showToast(t('challenges.savedToast'), 'success');
     onLogged?.();
@@ -193,6 +210,12 @@ export function GreasingGrooveRunner({
                 {t('challenges.repsUnit')}
               </span>
             </div>
+            {totalHoldSeconds > 0 && (
+              <div className="font-num text-sm font-semibold text-[#B45309] mt-0.5">
+                {localizeDigits(totalHoldSeconds, settings.numeralStyle)}{' '}
+                {t('challenge.dop.unitSeconds')} · {t('challenge.gtg.holdVolume')}
+              </div>
+            )}
           </div>
         </div>
 
@@ -237,6 +260,10 @@ export function GreasingGrooveRunner({
             minSinceLast >= session.reminderIntervalMin &&
             tgt.completedSets < tgt.targetSets;
 
+          const isIso = isTargetIsometric(tgt.exerciseId);
+          const unitLabel = isIso ? t('challenge.dop.unitSeconds') : t('challenges.repsUnit');
+          const perSetLabel = isIso ? t('challenge.gtg.secPerSet') : t('challenge.gtg.repsPerSet');
+
           return (
             <Card key={tgt.exerciseId} className="space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -276,7 +303,7 @@ export function GreasingGrooveRunner({
                   </span>
                   <span className="font-semibold text-[var(--text-primary)]">
                     {localizeDigits(tgt.completedSets * tgt.repsPerSet, settings.numeralStyle)}{' '}
-                    {t('challenges.repsUnit')}
+                    {unitLabel}
                   </span>
                 </div>
                 <div className="h-2.5 w-full rounded-full bg-[var(--bg-surface-muted)] overflow-hidden">
@@ -302,11 +329,11 @@ export function GreasingGrooveRunner({
                   />
                 </div>
                 <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface-muted)] px-3 py-2">
-                  <span className="text-[var(--text-muted)]">{t('challenge.gtg.repsPerSet')}</span>
+                  <span className="text-[var(--text-muted)]">{perSetLabel}</span>
                   <input
                     type="number"
                     min={1}
-                    max={200}
+                    max={isIso ? 600 : 200}
                     value={tgt.repsPerSet}
                     onChange={(e) =>
                       updateTarget(idx, { repsPerSet: Math.max(1, Number(e.target.value) || 1) })
@@ -325,7 +352,7 @@ export function GreasingGrooveRunner({
                   iconStart={<Plus className="w-4 h-4" />}
                 >
                   {t('challenge.gtg.logSet')} (
-                  {localizeDigits(tgt.repsPerSet, settings.numeralStyle)})
+                  {localizeDigits(tgt.repsPerSet, settings.numeralStyle)} {unitLabel})
                 </Button>
                 <Button
                   variant="secondary"

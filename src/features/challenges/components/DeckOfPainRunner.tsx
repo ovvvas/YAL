@@ -8,9 +8,17 @@ import {
 import { useAppSettings } from '../../../core/context/AppSettingsContext';
 import { localizeDigits } from '../../../core/utils/format';
 import { Button, Card, CardDivider, SegmentedControl, Toggle, useToast } from '../../../shared/ui';
+import { isDynamicExercise, isIsometricExercise } from '../../exercises/exerciseService';
 import type { Exercise } from '../../exercises/types';
 import { formatClockMs } from '../../timer/engine/formatClock';
-import { DeckOfPainEngine, getRepsForRank, type DeckOfPainSummary } from '../engines';
+import {
+  DECK_OF_PAIN_DIFFICULTIES,
+  DECK_OF_PAIN_RANK_RULES,
+  DeckOfPainEngine,
+  getRepsForRank,
+  getSecondsForRank,
+  type DeckOfPainSummary,
+} from '../engines';
 import {
   appendChallengeLog,
   loadDeckOfPainConfig,
@@ -20,18 +28,13 @@ import type {
   CardSuit,
   CardValueUnit,
   DeckOfPainConfig,
+  DeckOfPainDifficulty,
   JokerCardConfig,
   PlayingCard,
 } from '../types';
 import { ChallengeSplitChart } from './ChallengeSplitChart';
 import { ExerciseSelectField } from './ExerciseSelectField';
 import { PlayingCardVisual, SuitSvg } from './PlayingCardVisual';
-
-type MovementFilter = 'all' | 'dynamic' | 'isometric';
-
-function isIsometricExercise(ex: Exercise): boolean {
-  return ex.trackingType === 'time' || Boolean(ex.tags?.includes('isometric'));
-}
 
 function suitSetupColorClass(suit: CardSuit, jokerIndex?: 1 | 2): string {
   if (suit === 'diamonds' || suit === 'hearts') return 'text-[#DC2626]';
@@ -53,6 +56,7 @@ const DEFAULT_JOKERS: [JokerCardConfig, JokerCardConfig] = [
 ];
 
 const DEFAULT_CONFIG: DeckOfPainConfig = {
+  difficulty: 'standard',
   suitExercises: {
     diamonds: 'bw-air-squat',
     spades: 'bw-push-up',
@@ -73,10 +77,6 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
   const { showToast } = useToast();
 
   const [config, setConfig] = useState<DeckOfPainConfig>(DEFAULT_CONFIG);
-  const [jokerFilters, setJokerFilters] = useState<[MovementFilter, MovementFilter]>([
-    'all',
-    'all',
-  ]);
   const [phase, setPhase] = useState<'setup' | 'countdown' | 'active' | 'summary'>('setup');
   const [countdownSec, setCountdownSec] = useState(3);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -99,36 +99,104 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
     return map;
   }, [exercises]);
 
+  const dynamicExercises = useMemo(
+    () => exercises.filter(isDynamicExercise),
+    [exercises]
+  );
+
+  const isometricExercises = useMemo(
+    () => exercises.filter(isIsometricExercise),
+    [exercises]
+  );
+
+  const getExerciseUnit = useCallback(
+    (id: string): CardValueUnit => {
+      const ex = exerciseMap.get(id);
+      return ex && isIsometricExercise(ex) ? 'seconds' : 'reps';
+    },
+    [exerciseMap]
+  );
+
+  const defaultDynamicId = useMemo(
+    () => (dynamicExercises.some((e) => e.id === 'bw-broad-jump') ? 'bw-broad-jump' : (dynamicExercises[0]?.id ?? 'bw-push-up')),
+    [dynamicExercises]
+  );
+
+  const defaultIsometricId = useMemo(
+    () => (isometricExercises.some((e) => e.id === 'bw-plank') ? 'bw-plank' : (isometricExercises[0]?.id ?? 'bw-plank')),
+    [isometricExercises]
+  );
+
   const getExerciseName = useCallback(
     (id: string) => exerciseMap.get(id)?.name[settings.language] ?? id,
     [exerciseMap, settings.language]
   );
 
-  // Resolve safe default joker fallback if 'bw-plank' doesn't exist in custom list
+  const normalizeWithUnits = useCallback(
+    (cfg: DeckOfPainConfig): DeckOfPainConfig => {
+      const rawJokers: [JokerCardConfig, JokerCardConfig] = cfg.jokers
+        ? [{ ...cfg.jokers[0] }, { ...cfg.jokers[1] }]
+        : [
+            { exerciseId: cfg.jokerExerciseId, value: cfg.jokerReps, unit: 'reps' },
+            { exerciseId: cfg.jokerExerciseId, value: cfg.jokerReps, unit: 'reps' },
+          ];
+      const normalizedJokers = rawJokers.map((j) => {
+        const pool = j.unit === 'seconds' ? isometricExercises : dynamicExercises;
+        const fallbackId = j.unit === 'seconds' ? defaultIsometricId : defaultDynamicId;
+        const validId = pool.length === 0 || pool.some((e) => e.id === j.exerciseId)
+          ? j.exerciseId
+          : fallbackId;
+        return { ...j, exerciseId: validId };
+      }) as [JokerCardConfig, JokerCardConfig];
+
+      return {
+        ...cfg,
+        suitUnits: {
+          spades: getExerciseUnit(cfg.suitExercises.spades),
+          hearts: getExerciseUnit(cfg.suitExercises.hearts),
+          diamonds: getExerciseUnit(cfg.suitExercises.diamonds),
+          clubs: getExerciseUnit(cfg.suitExercises.clubs),
+        },
+        jokerExerciseId: normalizedJokers[0].exerciseId,
+        jokerReps: normalizedJokers[0].value,
+        jokers: normalizedJokers,
+      };
+    },
+    [defaultDynamicId, defaultIsometricId, dynamicExercises, getExerciseUnit, isometricExercises]
+  );
+
+  // Resolve safe default joker fallback
   const effectiveDefaultConfig = useMemo<DeckOfPainConfig>(() => {
-    const firstIso = exercises.find(isIsometricExercise)?.id;
-    const j2Fallback = exerciseMap.has('bw-plank')
-      ? 'bw-plank'
-      : firstIso ?? 'bw-broad-jump';
+    const hasIsometric = isometricExercises.length > 0;
     return {
       ...DEFAULT_CONFIG,
+      suitUnits: {
+        diamonds: getExerciseUnit(DEFAULT_CONFIG.suitExercises.diamonds),
+        spades: getExerciseUnit(DEFAULT_CONFIG.suitExercises.spades),
+        hearts: getExerciseUnit(DEFAULT_CONFIG.suitExercises.hearts),
+        clubs: getExerciseUnit(DEFAULT_CONFIG.suitExercises.clubs),
+      },
       jokers: [
-        { exerciseId: 'bw-broad-jump', value: 30, unit: 'reps' },
-        { exerciseId: j2Fallback, value: firstIso || exerciseMap.has('bw-plank') ? 45 : 30, unit: firstIso || exerciseMap.has('bw-plank') ? 'seconds' : 'reps' },
+        { exerciseId: defaultDynamicId, value: 30, unit: 'reps' },
+        {
+          exerciseId: hasIsometric ? defaultIsometricId : defaultDynamicId,
+          value: hasIsometric ? 45 : 30,
+          unit: hasIsometric ? 'seconds' : 'reps',
+        },
       ],
     };
-  }, [exercises, exerciseMap]);
+  }, [defaultDynamicId, defaultIsometricId, getExerciseUnit, isometricExercises.length]);
 
   // Load saved Deck of Pain configuration on mount
   useEffect(() => {
     let active = true;
     void loadDeckOfPainConfig(effectiveDefaultConfig).then((loaded) => {
-      if (active) setConfig(loaded);
+      if (active) setConfig(normalizeWithUnits(loaded));
     });
     return () => {
       active = false;
     };
-  }, [effectiveDefaultConfig]);
+  }, [effectiveDefaultConfig, normalizeWithUnits]);
 
   // Release wake lock on unmount
   useEffect(() => {
@@ -155,10 +223,22 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
               { exerciseId: prev.jokerExerciseId, value: prev.jokerReps, unit: 'reps' },
               { exerciseId: prev.jokerExerciseId, value: prev.jokerReps, unit: 'reps' },
             ];
-        current[index] = {
+        const nextJoker: JokerCardConfig = {
           ...current[index],
           ...patch,
         };
+        // Keep exercise list strictly aligned with counting unit:
+        // seconds -> isometric holds only, reps -> dynamic movements only.
+        if (patch.unit !== undefined) {
+          const pool = patch.unit === 'seconds' ? isometricExercises : dynamicExercises;
+          const fallbackId = patch.unit === 'seconds' ? defaultIsometricId : defaultDynamicId;
+          if (pool.length > 0 && !pool.some((e) => e.id === nextJoker.exerciseId)) {
+            nextJoker.exerciseId = fallbackId;
+          }
+        } else if (patch.exerciseId !== undefined) {
+          nextJoker.unit = getExerciseUnit(patch.exerciseId);
+        }
+        current[index] = nextJoker;
         return {
           ...prev,
           jokerExerciseId: current[0].exerciseId,
@@ -167,32 +247,19 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
         };
       });
     },
-    []
-  );
-
-  const getFilteredExercisesForJoker = useCallback(
-    (index: 0 | 1, currentExId: string) => {
-      const mode = jokerFilters[index];
-      if (mode === 'all') return exercises;
-      const filtered = exercises.filter((ex) =>
-        mode === 'isometric' ? isIsometricExercise(ex) : !isIsometricExercise(ex)
-      );
-      if (filtered.some((ex) => ex.id === currentExId)) return filtered;
-      const current = exerciseMap.get(currentExId);
-      return current ? [current, ...filtered] : filtered;
-    },
-    [exerciseMap, exercises, jokerFilters]
+    [defaultDynamicId, defaultIsometricId, dynamicExercises, getExerciseUnit, isometricExercises]
   );
 
   const handleSaveConfig = async () => {
     setSavingConfig(true);
     try {
-      const saved = await saveDeckOfPainConfig({
+      const normalized = normalizeWithUnits({
         ...config,
         jokers: resolvedJokers,
         jokerExerciseId: resolvedJokers[0].exerciseId,
         jokerReps: resolvedJokers[0].value,
       });
+      const saved = await saveDeckOfPainConfig(normalized);
       setConfig(saved);
       showToast(t('challenge.dop.configSaved'), 'success');
     } finally {
@@ -201,12 +268,12 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
   };
 
   const handleStart = async () => {
-    const normalized: DeckOfPainConfig = {
+    const normalized = normalizeWithUnits({
       ...config,
       jokers: resolvedJokers,
       jokerExerciseId: resolvedJokers[0].exerciseId,
       jokerReps: resolvedJokers[0].value,
-    };
+    });
     setConfig(normalized);
     void saveDeckOfPainConfig(normalized);
     setPhase('countdown');
@@ -231,7 +298,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
         window.clearInterval(id);
         playCueBeep('go', settingsRef.current);
         triggerHaptic('medium', settingsRef.current);
-        const engine = new DeckOfPainEngine(config);
+        const engine = new DeckOfPainEngine(normalizeWithUnits(config));
         engine.start();
         engineRef.current = engine;
         startedAtIsoRef.current = new Date().toISOString();
@@ -254,7 +321,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
     }, 60);
 
     return () => window.clearInterval(id);
-  }, [phase, config]);
+  }, [phase, config, normalizeWithUnits]);
 
   // Active live clock loop
   useEffect(() => {
@@ -363,14 +430,50 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
   const progressPct = totalCards > 0 ? Math.round((completedCount / totalCards) * 100) : 0;
   const remainingCards = Math.max(0, totalCards - completedCount);
 
+  const activeDifficulty: DeckOfPainDifficulty = config.difficulty ?? 'standard';
+  const activeRankRules = DECK_OF_PAIN_RANK_RULES[activeDifficulty];
+
+  const difficultyRuleSummary = useMemo(() => {
+    const num = (v: number) => localizeDigits(v, settings.numeralStyle);
+    if (activeRankRules.J === activeRankRules.Q && activeRankRules.Q === activeRankRules.K) {
+      return t('challenge.dop.ruleSummaryUniform', {
+        face: num(activeRankRules.J),
+        ace: num(activeRankRules.A),
+      });
+    }
+    return t('challenge.dop.ruleSummarySplit', {
+      j: num(activeRankRules.J),
+      q: num(activeRankRules.Q),
+      k: num(activeRankRules.K),
+      ace: num(activeRankRules.A),
+    });
+  }, [activeRankRules, settings.numeralStyle, t]);
+
   const previewSuitCards: PlayingCard[] = useMemo(
-    () => [
-      { id: 'prev-spades', suit: 'spades', rank: 'A', reps: getRepsForRank('A'), unit: 'reps', exerciseId: config.suitExercises.spades },
-      { id: 'prev-hearts', suit: 'hearts', rank: 'K', reps: getRepsForRank('K'), unit: 'reps', exerciseId: config.suitExercises.hearts },
-      { id: 'prev-diamonds', suit: 'diamonds', rank: 'Q', reps: getRepsForRank('Q'), unit: 'reps', exerciseId: config.suitExercises.diamonds },
-      { id: 'prev-clubs', suit: 'clubs', rank: '7', reps: getRepsForRank('7'), unit: 'reps', exerciseId: config.suitExercises.clubs },
-    ],
-    [config.suitExercises]
+    () =>
+      (
+        [
+          { suit: 'spades', rank: 'A' },
+          { suit: 'hearts', rank: 'K' },
+          { suit: 'diamonds', rank: 'Q' },
+          { suit: 'clubs', rank: 'J' },
+        ] as const
+      ).map(({ suit, rank }) => {
+        const exerciseId = config.suitExercises[suit];
+        const unit = getExerciseUnit(exerciseId);
+        return {
+          id: `prev-${suit}`,
+          suit,
+          rank,
+          reps:
+            unit === 'seconds'
+              ? getSecondsForRank(rank, config.jokerReps, activeDifficulty)
+              : getRepsForRank(rank, config.jokerReps, activeDifficulty),
+          unit,
+          exerciseId,
+        };
+      }),
+    [activeDifficulty, config.jokerReps, config.suitExercises, getExerciseUnit]
   );
 
   const getUnitLabel = useCallback(
@@ -418,27 +521,52 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
                 {t('challenge.deck-of-pain.title')}
               </h2>
               <p className="text-sm text-[var(--text-secondary)] mt-1">
-                {t('challenge.dop.ruleSummary')}
+                {difficultyRuleSummary}
               </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">
+                {t('challenge.dop.difficultyLabel')}
+              </span>
+              <SegmentedControl<DeckOfPainDifficulty>
+                ariaLabel={t('challenge.dop.difficultyLabel')}
+                value={activeDifficulty}
+                fullWidth
+                onChange={(difficulty) => setConfig((prev) => ({ ...prev, difficulty }))}
+                options={DECK_OF_PAIN_DIFFICULTIES.map((diff) => ({
+                  value: diff,
+                  label: t(`challenge.dop.difficulty.${diff}`),
+                }))}
+              />
             </div>
 
             <CardDivider />
 
-            {/* 4 Standard Suits */}
+            {/* 4 Standard Suits — symbol only */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {(['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => (
                 <ExerciseSelectField
                   key={suit}
                   id={`dop-suit-${suit}`}
-                  label={t(`challenge.suit.${suit}`)}
-                  labelIcon={<SuitSvg suit={suit} className={`w-5 h-5 ${suitSetupColorClass(suit)}`} />}
+                  ariaLabel={t(`challenge.suit.${suit}`)}
+                  inlineIcon={<SuitSvg suit={suit} className={`w-5 h-5 ${suitSetupColorClass(suit)}`} />}
                   value={config.suitExercises[suit]}
                   exercises={exercises}
                   onChange={(exerciseId) =>
-                    setConfig((prev) => ({
-                      ...prev,
-                      suitExercises: { ...prev.suitExercises, [suit]: exerciseId },
-                    }))
+                    setConfig((prev) => {
+                      const nextExercises = { ...prev.suitExercises, [suit]: exerciseId };
+                      return {
+                        ...prev,
+                        suitExercises: nextExercises,
+                        suitUnits: {
+                          spades: getExerciseUnit(nextExercises.spades),
+                          hearts: getExerciseUnit(nextExercises.hearts),
+                          diamonds: getExerciseUnit(nextExercises.diamonds),
+                          clubs: getExerciseUnit(nextExercises.clubs),
+                        },
+                      };
+                    })
                   }
                 />
               ))}
@@ -470,7 +598,6 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
                     const jokerCfg = resolvedJokers[idx];
                     const jNum = (idx === 0 ? 1 : 2) as 1 | 2;
                     const quickPresets = jokerCfg.unit === 'seconds' ? QUICK_SECONDS : QUICK_REPS;
-                    const filteredList = getFilteredExercisesForJoker(idx, jokerCfg.exerciseId);
 
                     return (
                       <div
@@ -495,31 +622,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
                           </span>
                         </div>
 
-                        {/* Movement type filter (All / Dynamic / Isometric) */}
-                        <div className="space-y-1.5">
-                          <span className="text-xs font-medium text-[var(--text-secondary)]">
-                            {t('challenge.dop.movementType')}
-                          </span>
-                          <SegmentedControl<MovementFilter>
-                            ariaLabel={t('challenge.dop.movementType')}
-                            value={jokerFilters[idx]}
-                            fullWidth
-                            onChange={(nextMode) =>
-                              setJokerFilters((prev) => {
-                                const copy: [MovementFilter, MovementFilter] = [prev[0], prev[1]];
-                                copy[idx] = nextMode;
-                                return copy;
-                              })
-                            }
-                            options={[
-                              { value: 'all', label: t('challenge.dop.filterAll') },
-                              { value: 'dynamic', label: t('challenge.dop.filterDynamic') },
-                              { value: 'isometric', label: t('challenge.dop.filterIsometric') },
-                            ]}
-                          />
-                        </div>
-
-                        {/* Exercise selector */}
+                        {/* Exercise selector strictly matched to counting unit (seconds = isometric only, reps = dynamic only) */}
                         <ExerciseSelectField
                           id={`dop-joker-${jNum}-ex`}
                           label={t('challenge.dop.jokerExercise')}
@@ -530,13 +633,10 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
                             />
                           }
                           value={jokerCfg.exerciseId}
-                          exercises={filteredList}
-                          onChange={(exerciseId) => {
-                            const picked = exerciseMap.get(exerciseId);
-                            const autoUnit: CardValueUnit =
-                              picked && isIsometricExercise(picked) ? 'seconds' : 'reps';
-                            updateJoker(idx, { exerciseId, unit: autoUnit });
-                          }}
+                          exercises={
+                            jokerCfg.unit === 'seconds' ? isometricExercises : dynamicExercises
+                          }
+                          onChange={(exerciseId) => updateJoker(idx, { exerciseId })}
                         />
 
                         {/* Unit toggle + Custom numeric value */}
@@ -605,10 +705,11 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
               )}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-3 pt-2">
               <Button
                 variant="secondary"
                 size="lg"
+                className="w-full sm:w-auto sm:min-w-[144px]"
                 disabled={savingConfig}
                 onClick={() => void handleSaveConfig()}
                 iconStart={<Save className="w-4 h-4" />}
@@ -618,7 +719,7 @@ export function DeckOfPainRunner({ exercises, onBack, onLogged }: DeckOfPainRunn
               <Button
                 variant="primary"
                 size="lg"
-                fullWidth
+                className="w-full min-w-0"
                 iconStart={<Play className="w-5 h-5" />}
                 onClick={() => void handleStart()}
               >

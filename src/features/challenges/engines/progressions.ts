@@ -25,21 +25,37 @@ export interface ProgressionSummary extends ChallengeSummary {
 /**
  * Pure sequence builders for every structured YAL challenge.
  */
-export function buildJuarezValleySteps(
+export type JuarezValleyMode = 'standard' | 'professional';
+
+export const JUAREZ_VALLEY_LENGTHS = [5, 10, 15, 20, 25, 30] as const;
+
+export function buildJuarezValleySequence(
   peak: number,
-  exerciseId: string,
-  transitionExerciseId?: string
-): ProgressionStep[] {
+  mode: JuarezValleyMode = 'standard'
+): number[] {
   const safePeak = Math.max(2, Math.round(peak));
-  const repSequence: number[] = [];
+  const firstHalf: number[] = [];
   let high = safePeak;
   let low = 1;
   while (high >= low) {
-    repSequence.push(high);
-    if (low !== high) repSequence.push(low);
+    firstHalf.push(high);
+    if (low !== high) firstHalf.push(low);
     high -= 1;
     low += 1;
   }
+  if (mode === 'professional') {
+    return [...firstHalf, ...[...firstHalf].reverse()];
+  }
+  return firstHalf;
+}
+
+export function buildJuarezValleySteps(
+  peak: number,
+  exerciseId: string,
+  transitionExerciseId?: string,
+  mode: JuarezValleyMode = 'standard'
+): ProgressionStep[] {
+  const repSequence = buildJuarezValleySequence(peak, mode);
   return repSequence.map((reps, idx) => ({
     index: idx,
     groupIndex: idx,
@@ -53,13 +69,21 @@ export function buildJuarezValleySteps(
   }));
 }
 
-export function buildLadderSteps(
-  direction: 'up' | 'down' | 'pyramid',
+export type LadderDirection = 'up' | 'down' | 'pyramid';
+
+export interface DualLadderRound {
+  round: number;
+  descReps: number;
+  ascReps: number;
+}
+
+export function buildLadderSequence(
+  direction: LadderDirection,
   startRep: number,
   endRep: number,
   stepSize: number,
-  exerciseIds: string[]
-): ProgressionStep[] {
+  repeatPeak = false
+): number[] {
   const step = Math.max(1, Math.round(stepSize));
   const lo = Math.max(1, Math.min(startRep, endRep));
   const hi = Math.max(lo, Math.max(startRep, endRep));
@@ -67,15 +91,25 @@ export function buildLadderSteps(
   for (let r = lo; r <= hi; r += step) asc.push(r);
   if (asc[asc.length - 1] !== hi) asc.push(hi);
 
-  let repsList: number[];
   if (direction === 'up') {
-    repsList = asc;
-  } else if (direction === 'down') {
-    repsList = [...asc].reverse();
-  } else {
-    const desc = [...asc].reverse().slice(1);
-    repsList = [...asc, ...desc];
+    return asc;
   }
+  if (direction === 'down') {
+    return [...asc].reverse();
+  }
+  const desc = repeatPeak ? [...asc].reverse() : [...asc].reverse().slice(1);
+  return [...asc, ...desc];
+}
+
+export function buildLadderSteps(
+  direction: LadderDirection,
+  startRep: number,
+  endRep: number,
+  stepSize: number,
+  exerciseIds: string[],
+  repeatPeak = false
+): ProgressionStep[] {
+  const repsList = buildLadderSequence(direction, startRep, endRep, stepSize, repeatPeak);
 
   return repsList.map((reps, idx) => ({
     index: idx,
@@ -87,20 +121,90 @@ export function buildLadderSteps(
   }));
 }
 
-export type MikeTysonTier = 'starter' | 'standard' | 'legend';
+export function buildDualLadderRounds(base: number): DualLadderRound[] {
+  const safeBase = Math.max(2, Math.round(base));
+  return Array.from({ length: safeBase }, (_, idx) => ({
+    round: idx + 1,
+    descReps: safeBase - idx,
+    ascReps: idx + 1,
+  }));
+}
+
+export function buildDualLadderSteps(
+  base: number,
+  descExerciseId: string,
+  ascExerciseId: string
+): ProgressionStep[] {
+  const rounds = buildDualLadderRounds(base);
+  const steps: ProgressionStep[] = [];
+  rounds.forEach((r, idx) => {
+    steps.push({
+      index: steps.length,
+      groupIndex: idx,
+      groupLabel: `Round ${r.round}`,
+      setLabel: `↓ ${r.descReps}`,
+      reps: r.descReps,
+      exerciseIds: [descExerciseId],
+    });
+    steps.push({
+      index: steps.length,
+      groupIndex: idx,
+      groupLabel: `Round ${r.round}`,
+      setLabel: `↑ ${r.ascReps}`,
+      reps: r.ascReps,
+      exerciseIds: [ascExerciseId],
+    });
+  });
+  return steps;
+}
+
+export type MikeTysonTier = 'stations' | 'starter' | 'standard' | 'legend';
+
+export type MikeTysonRunMode = 'station' | 'rep-counter';
+
+export interface MikeTysonStation {
+  station: number;
+  formula: string;
+  reps: number;
+}
+
+export function buildMikeTysonStations(stationCount = 10): MikeTysonStation[] {
+  const count = Math.max(1, Math.round(stationCount));
+  return Array.from({ length: count }, (_, idx) => {
+    const station = idx + 1;
+    const reps = station * 2 - 1;
+    const formula = station === 1 ? '1' : `${station - 1} + ${station} = ${reps}`;
+    return { station, formula, reps };
+  });
+}
 
 export function buildMikeTysonSteps(
   tier: MikeTysonTier,
   restSec: number,
-  exerciseId = 'bw-air-squat'
+  exerciseId = 'bw-air-squat',
+  stationCount = 10
 ): ProgressionStep[] {
+  if (tier === 'stations') {
+    const stations = buildMikeTysonStations(stationCount);
+    return stations.map((s, idx) => ({
+      index: idx,
+      groupIndex: idx,
+      groupLabel: `Station ${s.station}`,
+      setLabel: s.formula,
+      reps: s.reps,
+      exerciseIds: [exerciseId],
+      secondaryTimerSec: idx < stations.length - 1 ? Math.max(0, restSec) : undefined,
+      secondaryLabel: idx < stations.length - 1 && restSec > 0 ? 'rest' : undefined,
+    }));
+  }
+
   const sets = tier === 'starter' ? 10 : tier === 'standard' ? 10 : 16;
   const reps = tier === 'starter' ? 10 : 25;
   return Array.from({ length: sets }, (_, idx) => ({
     index: idx,
     groupIndex: idx,
     groupLabel: `Round ${idx + 1}`,
-    setLabel: `${reps} squats`,
+    setLabel: `${reps} reps`,
     reps,
     exerciseIds: [exerciseId],
     secondaryTimerSec: idx < sets - 1 ? Math.max(0, restSec) : undefined,

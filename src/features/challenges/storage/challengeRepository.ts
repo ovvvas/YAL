@@ -1,6 +1,12 @@
 import { eventBus } from '../../../core/events/eventBus';
 import { getStorageAdapter } from '../../../core/storage/adapters';
-import type { ChallengeLogEntry, DeckOfPainConfig, GtgDailySession, JokerCardConfig } from '../types';
+import type {
+  ChallengeLogEntry,
+  DeckOfPainConfig,
+  DeckOfPainDifficulty,
+  GtgDailySession,
+  JokerCardConfig,
+} from '../types';
 
 export const CHALLENGE_LOGS_STORAGE_KEY = 'yal:challenges:logs';
 export const GTG_DAILY_STORAGE_KEY = 'yal:challenges:gtg-daily';
@@ -219,7 +225,27 @@ export function normalizeDeckOfPainConfig(
     value: fallbackLegacyReps || defaultJokers[1].value,
   });
 
+  const rawSuitUnits = c.suitUnits;
+  const suitUnits =
+    rawSuitUnits && typeof rawSuitUnits === 'object'
+      ? {
+          diamonds: rawSuitUnits.diamonds === 'seconds' ? ('seconds' as const) : ('reps' as const),
+          spades: rawSuitUnits.spades === 'seconds' ? ('seconds' as const) : ('reps' as const),
+          hearts: rawSuitUnits.hearts === 'seconds' ? ('seconds' as const) : ('reps' as const),
+          clubs: rawSuitUnits.clubs === 'seconds' ? ('seconds' as const) : ('reps' as const),
+        }
+      : fallback.suitUnits;
+
+  const isValidDifficulty = (val: unknown): val is DeckOfPainDifficulty =>
+    val === 'beginner' || val === 'standard' || val === 'advanced' || val === 'pahlavan';
+  const difficulty: DeckOfPainDifficulty = isValidDifficulty(c.difficulty)
+    ? c.difficulty
+    : isValidDifficulty(fallback.difficulty)
+      ? fallback.difficulty
+      : 'standard';
+
   return {
+    difficulty,
     suitExercises: {
       diamonds:
         typeof c.suitExercises?.diamonds === 'string' && c.suitExercises.diamonds
@@ -238,6 +264,7 @@ export function normalizeDeckOfPainConfig(
           ? c.suitExercises.clubs
           : fallback.suitExercises.clubs,
     },
+    ...(suitUnits ? { suitUnits } : {}),
     includeJokers: Boolean(c.includeJokers),
     jokerExerciseId: joker1.exerciseId,
     jokerReps: joker1.value,

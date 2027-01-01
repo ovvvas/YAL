@@ -1,4 +1,4 @@
-import { isExerciseAvailable } from '../exercises/exerciseService';
+import { isExerciseAvailable, isIsometricExercise } from '../exercises/exerciseService';
 import type { Exercise } from '../exercises/types';
 import type { EquipmentId } from '../equipment/types';
 import type { Wod, WodBlock, WodDifficulty, WodFormat } from '../wods/types';
@@ -139,7 +139,7 @@ function scalePrescription(
     return { exerciseId: exercise.id, durationSec: 20 };
   }
 
-  if (exercise.trackingType === 'time') {
+  if (isIsometricExercise(exercise)) {
     const baseSec = format === 'emom' ? 35 : difficulty === 'beginner' ? 25 : difficulty === 'intermediate' ? 35 : 45;
     return {
       exerciseId: exercise.id,

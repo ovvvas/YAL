@@ -78,7 +78,7 @@ export function getCardOuterBorderColor(suit: CardSuit, jokerIndex?: 1 | 2): str
 export interface PlayingCardVisualProps {
   card: PlayingCard;
   exerciseName: string;
-  suitLabel: string;
+  suitLabel?: string;
   unitLabel: string;
   numeralStyle: NumeralStyle;
   language: LanguageCode;
@@ -176,14 +176,7 @@ export function PlayingCardVisual({
         />
       </div>
 
-      {/* Top-right quiet suit label */}
-      <div
-        className={`absolute text-right leading-none ${
-          isCompact ? 'top-3 right-3 text-[10px]' : 'top-5 right-5 sm:top-6 sm:right-6 text-xs sm:text-sm'
-        } font-semibold text-[#475569]`}
-      >
-        {suitLabel}
-      </div>
+      {/* Pure classic playing card: corner indices and suit symbols only (no written suit names) */}
 
       {/* Center focal workout instruction — high contrast against ivory stock */}
       <div
@@ -290,6 +283,7 @@ export function PlayingCardVisual({
           <button
             type="button"
             onClick={onClick}
+            aria-label={`${suitLabel ? `${suitLabel} ` : ''}${exerciseName} ${displayValue} ${unitLabel}`}
             className="yal-focus block w-full rounded-[24px] text-start"
           >
             {cardBody}
@@ -319,6 +313,7 @@ export function PlayingCardVisual({
         <button
           type="button"
           onClick={onClick}
+          aria-label={`${suitLabel ? `${suitLabel} ` : ''}${exerciseName} ${displayValue} ${unitLabel}`}
           className="yal-focus relative block w-full rounded-[24px] text-start"
         >
           {cardBody}

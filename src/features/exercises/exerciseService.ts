@@ -28,6 +28,41 @@ export function isExerciseAvailable(
   return exercise.equipmentRequired.every((eqId) => ownedEquipmentIds.has(eqId));
 }
 
+/**
+ * Classifies whether an exercise is an isometric/static hold (measured in seconds)
+ * vs. a dynamic movement (measured in reps).
+ */
+export function isIsometricExercise(exercise: Exercise): boolean {
+  const tags = exercise.tags ?? [];
+  if (tags.includes('isometric')) return true;
+  if (
+    tags.includes('dynamic') ||
+    tags.includes('cardio') ||
+    tags.includes('hiit') ||
+    tags.includes('warmup') ||
+    tags.includes('conditioning')
+  ) {
+    return false;
+  }
+  if (exercise.trackingType !== 'time') return false;
+  const nameEn = exercise.name.en.toLowerCase();
+  return (
+    nameEn.includes('hold') ||
+    nameEn.includes('wall sit') ||
+    nameEn.includes('wall push') ||
+    nameEn.includes('dead hang') ||
+    nameEn.includes('stretch')
+  );
+}
+
+export function isDynamicExercise(exercise: Exercise): boolean {
+  return !isIsometricExercise(exercise);
+}
+
+export function getExerciseCountingUnit(exercise: Exercise): 'reps' | 'seconds' {
+  return isIsometricExercise(exercise) ? 'seconds' : 'reps';
+}
+
 export function queryExercisesFromList(
   exercises: readonly Exercise[],
   query: ExerciseQuery = {}

@@ -168,7 +168,7 @@ export const SEED_EXERCISES: readonly Exercise[] = [
     secondaryMuscles: ['shoulders', 'glutes'],
     equipmentRequired: [],
     trackingType: 'time',
-    tags: ['obliques', 'stability'],
+    tags: ['obliques', 'stability', 'isometric'],
   },
   {
     id: 'bw-high-knees',
@@ -243,7 +243,7 @@ export const SEED_EXERCISES: readonly Exercise[] = [
     secondaryMuscles: ['triceps', 'back'],
     equipmentRequired: [],
     trackingType: 'time',
-    tags: ['inversion', 'overhead'],
+    tags: ['inversion', 'overhead', 'isometric'],
   },
   {
     id: 'bw-bear-crawl',
@@ -303,7 +303,7 @@ export const SEED_EXERCISES: readonly Exercise[] = [
     secondaryMuscles: ['core'],
     equipmentRequired: [],
     trackingType: 'time',
-    tags: ['cooldown', 'recovery'],
+    tags: ['cooldown', 'recovery', 'isometric'],
   },
 
   /* ===================== DUMBBELL ===================== */
@@ -739,7 +739,7 @@ export const SEED_EXERCISES: readonly Exercise[] = [
     secondaryMuscles: ['core'],
     equipmentRequired: ['pull-up-bar'],
     trackingType: 'time',
-    tags: ['grip', 'decompression'],
+    tags: ['grip', 'decompression', 'isometric'],
   },
   {
     id: 'pb-toes-to-bar',
@@ -1343,6 +1343,21 @@ export const SEED_EXERCISES: readonly Exercise[] = [
     equipmentRequired: [],
     trackingType: 'time',
     tags: ['legs', 'isometric', 'hold'],
+  },
+  {
+    id: 'bw-wall-push',
+    name: { en: 'Isometric Wall Push Hold', fa: 'هل دادن دیوار (ایزومتریک)' },
+    description: {
+      en: 'Stand facing a sturdy wall with hands at chest height. Press firmly into the wall with braced core and straight back, maintaining steady tension.',
+      fa: 'روبه‌روی یک دیوار محکم بایستید و کف دست‌ها را هم‌سطح سینه روی دیوار بگذارید؛ با میان‌تنه سفت و کمر صاف فشار پیوسته و ثابت وارد کنید.',
+    },
+    category: 'strength',
+    difficulty: 'beginner',
+    primaryMuscles: ['chest', 'shoulders', 'triceps'],
+    secondaryMuscles: ['core'],
+    equipmentRequired: [],
+    trackingType: 'time',
+    tags: ['push', 'isometric', 'hold'],
   },
 
   /* Core */

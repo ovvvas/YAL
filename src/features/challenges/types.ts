@@ -110,13 +110,17 @@ export interface TenCardSplit {
   totalReps: number;
 }
 
+export type DeckOfPainDifficulty = 'beginner' | 'standard' | 'advanced' | 'pahlavan';
+
 export interface DeckOfPainConfig {
+  difficulty?: DeckOfPainDifficulty;
   suitExercises: {
     diamonds: string;
     spades: string;
     hearts: string;
     clubs: string;
   };
+  suitUnits?: Partial<Record<Exclude<CardSuit, 'joker'>, CardValueUnit>>;
   includeJokers: boolean;
   jokerExerciseId: string;
   jokerReps: number;
